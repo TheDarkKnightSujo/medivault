@@ -1,0 +1,76 @@
+MEDIVAULT - UNIFIED HEALTH RECORD & INTELLIGENCE PLATFORM
+=========================================================
+FUTURE IMPLEMENTATION ROADMAP & ARCHITECTURE
+
+This document serves as the master blueprint for integrating the three core pillars of MediVault. It outlines the specific technologies, database schemas, and API flows required to build the complete vision.
+
+---------------------------------------------------------
+PILLAR 1: SMART INGESTION PIPELINE (OCR + LLM PARSER)
+---------------------------------------------------------
+Goal: Convert messy medical report images/PDFs into structured JSON data.
+
+1. Technology Stack:
+   - Frontend: expo-image-picker / expo-document-picker
+   - Backend OCR: tesseract.js (Extracts raw text from image)
+   - Backend LLM: Grok API (xAI) or Gemini API (Temperature: 0)
+
+2. Data Flow:
+   - User uploads a report photo on the mobile app.
+   - App converts the photo to base64 and POSTs to `/api/reports/ocr-upload`.
+   - Node.js backend uses Tesseract to read the raw text.
+   - Node.js sends the raw text to the LLM with a strict prompt:
+     "You are a medical data parser. Extract the following biomarkers from the text: Total Cholesterol, HDL, LDL, Triglycerides, Fasting Glucose, Vitamin D. Output ONLY valid JSON."
+   - The LLM returns a JSON object.
+   - The backend saves the structured JSON into the Neon PostgreSQL database.
+
+---------------------------------------------------------
+PILLAR 2: VISUAL ANALYTICS DASHBOARD
+---------------------------------------------------------
+Goal: Give doctors and patients immediate visual trendlines of their health.
+
+1. Technology Stack:
+   - Frontend: react-native-chart-kit or react-native-gifted-charts
+   - Backend API: GET `/api/trends/:biomarkerId`
+
+2. Implementation Steps:
+   - Create a new screen in the app called `AnalyticsDashboard.tsx`.
+   - Fetch historical data from the Neon DB for specific biomarkers (e.g., all LDL readings over the past 2 years).
+   - Plot the data on a line chart.
+   - Use UI visual cues (Red/Green zones) to highlight when a reading crosses into an unhealthy reference range.
+
+---------------------------------------------------------
+PILLAR 3: RAG ENGINE (CHAT WITH MEDICAL HISTORY)
+---------------------------------------------------------
+Goal: Allow doctors to query a patient's entire medical history using natural language.
+
+1. Technology Stack:
+   - Vector Database: Neon PostgreSQL with the `pgvector` extension.
+   - Embeddings Model: OpenAI `text-embedding-3-small` or Grok embeddings.
+   - LLM: Grok or Gemini (Temperature: 0.3 for slight conversational variance).
+
+2. Database Schema (Neon DB):
+   - Table: `document_chunks`
+     - `id` (UUID)
+     - `user_id` (String)
+     - `report_id` (String - links back to the original report)
+     - `chunk_text` (Text - a paragraph of the medical report)
+     - `embedding` (Vector - the mathematical representation of the text)
+
+3. Data Flow (Ingestion):
+   - When a new report is uploaded (from Pillar 1), the raw text is split into paragraphs (chunks).
+   - The backend calls the Embeddings API to convert each paragraph into a vector.
+   - The vectors are saved in the `document_chunks` table.
+
+4. Data Flow (Querying):
+   - Doctor types: "Has the patient ever had elevated liver enzymes?"
+   - The backend converts the doctor's question into a vector using the Embeddings API.
+   - The backend runs a Cosine Similarity Search (`<=>`) in Neon DB to find the 5 most mathematically relevant paragraphs from the patient's history.
+   - The backend sends those 5 paragraphs + the doctor's question to the LLM.
+   - The LLM responds: "Yes, in March 2022, the patient had an elevated AST level of 55 U/L (Report ID: 1234)."
+
+---------------------------------------------------------
+NEXT STEPS FOR DEVELOPMENT
+---------------------------------------------------------
+[x] 1. Swap the regex parser for the Grok/Groq/Gemini LLM parser in the backend. (COMPLETED)
+[x] 2. Build the visual charts on the mobile app. (COMPLETED)
+[x] 3. Enable `pgvector` in the Neon DB and build the chat interface. (COMPLETED)

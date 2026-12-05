@@ -1,0 +1,96 @@
+name: MediVault CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  server:
+    name: Server and database tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg17
+        env:
+          POSTGRES_USER: medivault
+          POSTGRES_PASSWORD: disposable-ci-password
+          POSTGRES_DB: medivault_test
+        options: >-
+          --health-cmd "pg_isready -U medivault -d medivault_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+        ports:
+          - 5432/tcp
+    defaults:
+      run:
+        working-directory: server
+    env:
+      DATABASE_URL: postgresql://medivault:disposable-ci-password@127.0.0.1:${{ job.services.postgres.ports[5432] }}/medivault_test
+      MEDIVAULT_TEST_DATABASE_URL: postgresql://medivault:disposable-ci-password@127.0.0.1:${{ job.services.postgres.ports[5432] }}/medivault_test
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run db:migrate
+      - run: npm run db:check
+      - run: npm run test:integration
+
+  mobile:
+    name: Mobile tests, typecheck, and web build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: mobile
+    env:
+      CI: 'true'
+      EXPO_NO_DOTENV: '1'
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npx --no-install expo export --platform web
+
+  android:
+    name: Android debug build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      CI: 'true'
+      EXPO_NO_DOTENV: '1'
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Install Android SDK packages
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.1.12297006" "cmake;3.22.1"
+      - run: npm ci
+        working-directory: mobile
+      - name: Assemble debug APK
+        working-directory: mobile/android
+        run: bash ./gradlew :app:assembleDebug -PreactNativeArchitectures=x86_64 --no-daemon

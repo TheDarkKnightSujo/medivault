@@ -12,10 +12,12 @@ web-build/
 
 # Environment & Secrets
 .env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
+.env.*
+!.env.example
+!.env.staging.example
+*.jks
+*.keystore
+!mobile/android/app/debug.keystore
 
 # Logs
 npm-debug.log*

@@ -1,0 +1,27 @@
+# Loopback-only dependencies for synthetic staging data.
+services:
+  postgres:
+    image: pgvector/pgvector:0.8.7-pg17
+    environment:
+      POSTGRES_USER: medivault
+      POSTGRES_PASSWORD: disposable-staging-password
+      POSTGRES_DB: medivault_staging
+    ports:
+      - "127.0.0.1:55432:5432"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "medivault", "-d", "medivault_staging"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    volumes:
+      - staging-postgres:/var/lib/postgresql/data
+  mailpit:
+    image: axllent/mailpit:v1.27.4
+    environment:
+      MP_SMTP_AUTH_ACCEPT_ANY: 'true'
+      MP_SMTP_AUTH_ALLOW_INSECURE: 'true'
+    ports:
+      - "127.0.0.1:51025:1025"
+      - "127.0.0.1:58025:8025"
+volumes:
+  staging-postgres:

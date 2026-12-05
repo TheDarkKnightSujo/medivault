@@ -1,29 +1,31 @@
 export const lightTheme = {
-  primary: '#0066FF',
-  primaryDark: '#003899',
-  container: '#E6F0FF',
-  background: '#F4F7FC',
+  // Yamaha Racing Blue on white
+  primary: '#0033A0',        // Yamaha racing blue
+  primaryDark: '#001E66',
+  container: '#FFFFFF',
+  background: '#FFFFFF',
   card: '#FFFFFF',
   textPrimary: '#0F172A',
   textSecondary: '#475569',
-  border: '#E2E8F0',
+  border: '#E6EEF8',
   optimalGreen: '#2E7D32',
   warningOrange: '#EF6C00',
   criticalRed: '#D32F2F',
-  infoBlue: '#0066FF'
+  infoBlue: '#0033A0'
 };
 
 export const darkTheme = {
-  primary: '#4D94FF',
-  primaryDark: '#1E3A8A',
-  container: '#1E293B',
-  background: '#0F172A',
-  card: '#1E293B',
-  textPrimary: '#F8FAFC',
-  textSecondary: '#94A3B8',
-  border: '#334155',
+  // Minimal dark with a light blue accent
+  primary: '#8CC9FF',       // light blue accent for dark mode
+  primaryDark: '#66B8FF',
+  container: '#071226',
+  background: '#071226',
+  card: '#0A1A2B',
+  textPrimary: '#EDF6FF',
+  textSecondary: '#A7C7E9',
+  border: '#133046',
   optimalGreen: '#4ADE80',
   warningOrange: '#FB923C',
   criticalRed: '#F87171',
-  infoBlue: '#60A5FA'
+  infoBlue: '#8CC9FF'
 };

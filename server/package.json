@@ -5,13 +5,26 @@
   "main": "src/server.js",
   "scripts": {
     "start": "node src/server.js",
-    "dev": "node src/server.js"
+    "dev": "node src/server.js",
+    "test": "node --test src/tests/*.test.js",
+    "db:migrate": "node src/db/migrate.js",
+    "db:check": "node src/db/migrate.js --check",
+    "test:integration": "node --test --test-concurrency=1 src/tests/integration/*.test.js"
   },
   "dependencies": {
+    "@js-temporal/polyfill": "0.5.1",
+    "@neondatabase/serverless": "^1.1.0",
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
     "express": "^4.19.2",
+    "express-rate-limit": "^8.7.5",
+    "firebase-admin": "^14.5.1",
     "jsonwebtoken": "^9.0.2",
-    "uuid": "^9.0.1"
+    "nodemailer": "^10.6.3",
+    "pdf-parse": "^2.4.5",
+    "pg": "^8.23.0",
+    "tesseract.js": "^7.0.0",
+    "uuid": "^9.0.1",
+    "ws": "^8.21.3"
   }
 }
