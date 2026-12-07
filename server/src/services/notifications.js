@@ -1,5 +1,5 @@
 const db = require('../db');
-const { sendSmtpEmail } = require('./authService');
+const { sendEmail } = require('./authService');
 
 const messages = {
   clinician_invite: ['Clinician invitation', 'Open MediVault and go to Clinician Access → Shared With Me to review your invitation.'],
@@ -35,7 +35,7 @@ async function notify(kind, { userId, email } = {}) {
     }
     if (!email || /\.(?:invalid|test|example|localhost)$/i.test(email)) return;
     const [subject, body] = messages[kind];
-    await sendSmtpEmail({ to: email, subject: 'MediVault: ' + subject, text: body });
+    await sendEmail({ to: email, subject: 'MediVault: ' + subject, text: body });
   })().catch(error => console.warn('[Notification email]', error.code || error.name));
 }
 

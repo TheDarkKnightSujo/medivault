@@ -9,6 +9,7 @@
     "test": "node --test src/tests/*.test.js",
     "db:migrate": "node src/db/migrate.js",
     "db:check": "node src/db/migrate.js --check",
+    "chat:reports": "node src/reviewChatReplyReports.js",
     "release:check": "node src/checkHostedRelease.js",
     "test:integration": "node --test --test-concurrency=1 src/tests/integration/*.test.js"
   },

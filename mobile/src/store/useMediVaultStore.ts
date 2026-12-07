@@ -583,6 +583,7 @@ export const useMediVaultStore = create<MediVaultState>((set, get) => {
             content: res.answer,
             timestampEpochMs: Date.now(),
             citations: res.citations || [],
+            replyReceipt: res.replyReceipt,
             suggestedQuestions: res.suggestedQuestions || [],
             model: res.model
           };

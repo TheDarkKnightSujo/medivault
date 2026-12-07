@@ -138,7 +138,10 @@ export interface ChatMessage {
   citations?: ChatCitation[];
   suggestedQuestions?: string[];
   model?: string;
+  replyReceipt?: string;
 }
+
+export type ChatReplyReportReason = 'incorrect' | 'unsafe' | 'offensive' | 'other';
 
 export interface ChatAskResponse {
   success: boolean;
@@ -147,6 +150,7 @@ export interface ChatAskResponse {
   suggestedQuestions: string[];
   retrievedChunksCount: number;
   model: string;
+  replyReceipt?: string;
   message?: string;
 }
 

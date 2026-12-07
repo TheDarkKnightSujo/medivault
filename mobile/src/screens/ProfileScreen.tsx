@@ -55,11 +55,6 @@ export const ProfileScreen: React.FC = () => {
 
   const handleUploadPhoto = async () => {
     try {
-      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!perm.granted) {
-        Alert.alert('Permission Needed', 'Photo library access is required to choose a profile picture.');
-        return;
-      }
       const res = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
         allowsEditing: true,

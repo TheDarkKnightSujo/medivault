@@ -1,7 +1,7 @@
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 // Keep the default suite offline even on a developer machine with real credentials.
-for (const key of ['DATABASE_URL', 'GROQ_API_KEY', 'GEMINI_API_KEY', 'OPENAI_API_KEY', 'SMTP_HOST', 'SMTP_USER', 'SMTP_PASS']) {
+for (const key of ['DATABASE_URL', 'GROQ_API_KEY', 'GEMINI_API_KEY', 'OPENAI_API_KEY', 'SMTP_HOST', 'SMTP_USER', 'SMTP_PASS', 'GMAIL_CLIENT_ID', 'GMAIL_CLIENT_SECRET', 'GMAIL_REFRESH_TOKEN', 'GMAIL_SENDER_EMAIL']) {
   process.env[key] = '';
 }
 process.env.NODE_ENV = 'test';

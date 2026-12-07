@@ -1,3 +1,5 @@
+import { MedicalUseNotice } from '../components/MedicalUseNotice';
+import { ReportChatReply } from '../components/ReportChatReply';
 import { describeMeasurement } from '../utils/measurementDisplay';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -411,6 +413,7 @@ function SharedVault({ grant, onBack }: { grant: ClinicianGrant; onBack: (messag
           />
         ) : selectedReport ? (
           <View style={[styles.card, { borderColor: theme.border, backgroundColor: theme.card }]}>
+            <MedicalUseNotice />
             <Action label="Back to shared reports" onPress={() => setSelectedReportId(undefined)} />
             <Text style={[styles.title, { color: theme.textPrimary }]}>{selectedReport.title}</Text>
             <Text style={{ color: theme.textSecondary }}>
@@ -478,10 +481,12 @@ function SharedReportChat({ grantId, turns, onAnswer, onOpenReport }: {
 
   return (
     <View style={styles.chat}>
+      <MedicalUseNotice ai="chat" />
       {turns.map(({ question: asked, response }, index) => (
         <View key={index} style={[styles.card, { borderColor: theme.border, backgroundColor: theme.card }]}>
           <Text style={[styles.title, { color: theme.textPrimary }]}>{asked}</Text>
           <Text selectable style={[styles.answer, { color: theme.textPrimary }]}>{response.answer}</Text>
+          {response.replyReceipt && <ReportChatReply reply={response.answer} receipt={response.replyReceipt} />}
           {response.citations.map((citation, citationIndex) => (
             <Action key={citation.reportId + citationIndex} label={citation.reportTitle} onPress={() => onOpenReport(citation.reportId)} />
           ))}

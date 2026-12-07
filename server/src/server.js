@@ -68,6 +68,8 @@ authService.validateProductionAuthConfig();
 const { upsertDriveFile } = require('./services/googleDriveService');
 const { createReportPdf } = require('./services/reportPdf');
 const { passwordResetRouter, accountRecoveryRouter, vaultArchiveRouter } = require('./routes/recovery');
+const { issueReplyReceipt, purgeChatReplyReports } = require('./services/chatReplyReports');
+const { chatReplyReportsRouter } = require('./routes/chatReplyReports');
 const { notify, purgeNotifications } = require('./services/notifications');
 const { notificationsRouter } = require('./routes/notifications');
 const { purgeExpiredAccountRecovery } = require('./db/accountRecovery');
@@ -218,6 +220,7 @@ mountReleaseControls(app, () => isDbAvailable);
 const authorizeVault = createVaultAuthorization(() => isDbAvailable);
 app.use('/api/auth/password-reset', passwordResetRouter(() => isDbAvailable));
 app.use('/api/notifications', verifyToken, notificationsRouter(() => isDbAvailable));
+app.use('/api/chat/reports', verifyToken, chatReplyReportsRouter(() => isDbAvailable));
 app.use('/api/account', verifyToken, accountRecoveryRouter(() => isDbAvailable));
 app.use('/api/drive/archive', verifyToken, pauseFeature('backup'), vaultArchiveRouter(() => isDbAvailable, authorizeVault));
 app.use('/api/vaults', verifyToken, pauseFeature('family', req =>
@@ -1338,7 +1341,7 @@ app.post('/api/chat/ask', verifyToken, authorizeVault('chat', 'report.chat'), as
     const current = await getVaultAccess(req.userId, userId);
     if (!current?.permissions.includes('chat')) return res.status(404).json({ success: false, message: 'Vault or permission is unavailable.' });
     await notify('chat_reply', { userId: req.userId });
-    return res.json({ success: true, ...result });
+    return res.json({ success: true, ...result, replyReceipt: issueReplyReceipt(req, result.answer) });
   } catch (err) {
     console.error('[RAG API] Error answering clinical chat query:');
     return res.status(500).json({ success: false, message: 'Could not answer the query.' });
@@ -1414,7 +1417,7 @@ async function startServer() {
     console.log('MediVault Node.js Express API server listening on port ' + server.address().port);
   });
   if (isDbAvailable) {
-    const cleanup = () => Promise.allSettled([dbQueries.deleteExpiredDrafts(), purgeExpiredAccountRecovery(), purgeNotifications()])
+    const cleanup = () => Promise.allSettled([dbQueries.deleteExpiredDrafts(), purgeExpiredAccountRecovery(), purgeNotifications(), purgeChatReplyReports()])
       .then(results => {
         for (const result of results) {
           if (result.status === 'rejected') console.warn('Could not remove expired records:', result.reason.code || result.reason.name);

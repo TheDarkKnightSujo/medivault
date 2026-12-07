@@ -34,10 +34,19 @@ test('privacy copy is inert HTML and the deletion page points to the configured 
     assert.doesNotMatch(pages.privacy, /<script>/);
     assert.match(pages.deletion, /mailto:privacy@example.invalid/);
     assert.match(pages.deletion, /href="\/privacy"/);
+    assert.match(pages.deletion, /action="\/delete-account\/confirm"/);
     assert.throws(() => publicPages({ MEDIVAULT_DELETION_EMAIL: 'a@example.invalid?cc=b@example.invalid' }), /monitored email/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('an approved multiline environment policy is escaped and production drafts are rejected', () => {
+  const env = { NODE_ENV: 'production', MEDIVAULT_PRIVACY_POLICY_TEXT: 'Approved policy\n<example>' };
+  assert.match(publicPages(env).privacy, /Approved policy\n&lt;example&gt;/);
+  assert.throws(() => publicPages({ ...env, MEDIVAULT_PRIVACY_POLICY_TEXT: '[DRAFT]' }), /placeholders/);
+  assert.throws(() => publicPages({ ...env, MEDIVAULT_PRIVACY_POLICY_TEXT: ' ' }), /empty/);
+  assert.throws(() => publicPages({ ...env, MEDIVAULT_PRIVACY_POLICY_FILE: 'policy.txt' }), /one privacy policy source/);
 });
 
 test('metrics authentication rejects missing, incorrect and non-bearer tokens', () => {

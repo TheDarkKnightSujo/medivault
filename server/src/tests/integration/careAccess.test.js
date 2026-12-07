@@ -112,6 +112,13 @@ test('clinician access enforces invitation ownership, report scope, chat consent
     const answer = await request(incoming + '/chat', clinician, 'POST', { query: 'What was HDL?' });
     assert.equal(answer.status, 200);
     assert.ok(answer.data.citations.some(citation => citation.reportId === report.id));
+    const feedback = { receipt: answer.data.replyReceipt, reply: answer.data.answer, reason: 'incorrect' };
+    assert.equal((await request('/chat/reports', stranger, 'POST', feedback)).status, 400);
+    assert.equal((await request('/chat/reports', clinician, 'POST', { ...feedback, reply: 'Replaced answer' })).status, 400);
+    assert.equal((await request('/chat/reports', clinician, 'POST', feedback)).status, 200);
+    assert.equal((await request('/chat/reports', clinician, 'POST', feedback)).status, 200);
+    const { rows: reports } = await db.query('SELECT reply, reason FROM chat_reply_reports WHERE id = $1', [feedback.receipt.split('.')[0]]);
+    assert.deepEqual(reports, [{ reply: feedback.reply, reason: 'incorrect' }]);
     const notices = (await request('/notifications', clinician)).data.items;
     const reply = notices.find(item => item.kind === 'clinician_chat_reply');
     assert.equal(reply.unread, true);

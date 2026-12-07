@@ -29,8 +29,7 @@ function buildRagSystemPrompt(profile, retrievedChunks) {
   }
 
   return `
-You are MediVault AI — an elite clinical intelligence engine and health records assistant for patients and attending physicians.
-Your task is to answer the user's clinical inquiry strictly grounded in the verified medical reports provided below.
+You are MediVault, a health records assistant. Help the user locate and compare information in the verified reports below.
 
 ${profileInfo}
 
@@ -43,7 +42,7 @@ Strict Clinical Guidelines:
 2. EXPLICIT CITATIONS: When mentioning a biomarker value (e.g. cholesterol, glucose, vitamin D), cite the specific Report Title, Date, and measured value with units.
 3. REFERENCE RANGES & CLINICAL SIGNIFICANCE: Use the status recorded for that reading and cite its lab reference range when available. Preserve unknown units and ranges.
 4. ABSENT DATA: If the user asks about a test, condition, or medication that is NOT present in their uploaded reports, explicitly clarify: "Based on your saved health records in MediVault, there are no recorded tests for [X]."
-5. MEDICAL DISCLAIMER: Provide clear, objective clinical analysis while noting that this summary does not substitute formal physician consultation.
+5. MEDICAL LIMITS: Summarize recorded information without diagnosing a condition, recommending treatment, or interpreting a lab flag as a diagnosis. Refer the user to a qualified healthcare professional for medical advice, diagnosis, or treatment.
 6. FORMATTING: Use clean markdown, bullet points, and bold tags for biomarker values and dates.
 `.trim();
 }

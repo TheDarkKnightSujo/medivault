@@ -3,7 +3,7 @@ import { Platform } from 'react-native';
 import { getStoredItem } from '../utils/tokenStorage';
 import type { FollowUpReminder, ReminderInput, ReminderDeviceSchedule, ReminderNotificationTarget } from '../types';
 import type { AppointmentPacketRequest, AppointmentPacketSnapshot, PacketReport, ReportPair } from '../types';
-import type { Vault, VaultMember, VaultInvitation, VaultRole, VaultAuditEvent, ClinicianScope, ClinicianGrant, ClinicianGrants, ReportDuplicate, ReviewedMeasurementInput, ReviewDraft, ReviewDraftInput, ReviewDraftSummary } from '../types';
+import type { ChatReplyReportReason, Vault, VaultMember, VaultInvitation, VaultRole, VaultAuditEvent, ClinicianScope, ClinicianGrant, ClinicianGrants, ReportDuplicate, ReviewedMeasurementInput, ReviewDraft, ReviewDraftInput, ReviewDraftSummary } from '../types';
 
 const CONFIGURED_API_URL = process.env.EXPO_PUBLIC_API_BASE_URL;
 const PRIMARY_API_URL = CONFIGURED_API_URL || 'http://localhost:5000/api';
@@ -645,6 +645,11 @@ export const notificationApi = {
 };
 
 const archiveRoute = '/drive/archive';
+
+export const chatReplyReportApi = {
+  submit: (receipt: string, reply: string, reason: ChatReplyReportReason) =>
+    recoveryJson<{ success: boolean }>('/chat/reports', { receipt, reply, reason })
+};
 
 export const recoveryApi = {
   requestReset: (email: string) => recoveryJson<{ message: string }>('/auth/password-reset/request', { email }),

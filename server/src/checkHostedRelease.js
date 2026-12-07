@@ -12,7 +12,7 @@ async function main() {
   const status = await health.json();
   assert.equal(status.success, true, 'API is unhealthy.');
   assert.equal(status.isDbAvailable, true, 'API has no database.');
-  for (const [path, content] of [['/privacy', /MediVault privacy policy/i], ['/delete-account', /mailto:/i]]) {
+  for (const [path, content] of [['/privacy', /MediVault privacy policy/i], ['/delete-account', /action="\/delete-account\/confirm"/i]]) {
     const response = await request(path);
     assert.equal(response.status, 200, path + ' is unavailable.');
     assert.match(response.headers.get('content-type') || '', /text\/html/i, path + ' must serve HTML.');

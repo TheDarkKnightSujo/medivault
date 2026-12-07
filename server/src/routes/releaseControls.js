@@ -1,6 +1,7 @@
 const { timingSafeEqual } = require('node:crypto');
 const { readFileSync } = require('node:fs');
 const { getIndexBacklog } = require('../db/queries');
+const { publicDeletionRouter } = require('./publicDeletion');
 const { getEmbeddingProvider } = require('../services/embeddingService');
 
 const features = Object.freeze({
@@ -27,21 +28,45 @@ function escapeHtml(value) {
   return value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 }
 
-function publicPages(env) {
-  const { MEDIVAULT_PRIVACY_POLICY_FILE: file, MEDIVAULT_DELETION_EMAIL: email } = env;
+function publicPages(env, notice = '', done = false) {
+  const {
+    MEDIVAULT_PRIVACY_POLICY_FILE: file,
+    MEDIVAULT_PRIVACY_POLICY_TEXT: text,
+    MEDIVAULT_DELETION_EMAIL: email
+  } = env;
   if (email && !/^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(email)) {
     throw new Error('Set MEDIVAULT_DELETION_EMAIL to a monitored email address.');
   }
-  const policy = file ? readFileSync(file, 'utf8').trim() : '';
-  if (file && !policy) throw new Error('The configured privacy policy file is empty.');
+  if (file && text) throw new Error('Set one privacy policy source, either MEDIVAULT_PRIVACY_POLICY_FILE or MEDIVAULT_PRIVACY_POLICY_TEXT.');
+  const policy = (file ? readFileSync(file, 'utf8') : text || '').trim();
+  if ((file || text) && !policy) throw new Error('The configured privacy policy is empty.');
+  if (env.NODE_ENV === 'production' && /\[DRAFT|\[PUBLISHER|\[CONTACT|\[EFFECTIVE|\[VERIFY/i.test(policy)) {
+    throw new Error('Replace all placeholders before publishing the privacy policy.');
+  }
   const page = (title, body) => '<!doctype html><html lang="en"><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width,initial-scale=1">' +
+    '<style>main{max-width:45rem;margin:2rem auto;padding:0 1rem;font:1rem/1.6 system-ui,sans-serif;color:#162441}' +
+    'input,button{font:inherit;padding:.35rem .5rem;margin:.25rem 0}input{max-width:100%;box-sizing:border-box}' +
+    'h1,h2{line-height:1.2}h2{font-size:1.25rem;margin-top:1.5rem}</style>' +
     '<title>' + title + '</title><main><h1>' + title + '</h1>' + body + '</main></html>';
   return {
     privacy: policy ? page('MediVault privacy policy', '<div style="white-space:pre-wrap">' + escapeHtml(policy) + '</div>') : null,
     deletion: email ? page('Delete your MediVault account',
       '<p><a href="mailto:' + escapeHtml(email) + '?subject=MediVault%20account%20deletion">Request account and data deletion by email</a></p>' +
-      '<p>Send the request from the email address you use for MediVault. We will verify ownership before processing it.</p>' +
+      (notice ? '<p role="status">' + escapeHtml(notice) + '</p>' : '') +
+      (done ? '' :
+        '<p>Use your verified account email to delete your account and its personal data from this page.</p>' +
+        '<h2>1. Request an email code</h2>' +
+        '<form method="post" action="/delete-account/request"><label>Account email ' +
+        '<input name="email" type="email" required maxlength="255" autocomplete="email"></label> ' +
+        '<button type="submit">Send verification code</button></form>' +
+        '<h2>2. Confirm permanent deletion</h2>' +
+        '<p>This removes your personal vault, reports and drafts. Family vault ownership must be transferred first.</p>' +
+        '<form method="post" action="/delete-account/confirm"><p><label>Account email ' +
+        '<input name="email" type="email" required maxlength="255" autocomplete="email"></label></p>' +
+        '<p><label>Six-digit email code <input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label></p>' +
+        '<p><label>Type DELETE to confirm <input name="confirmation" required pattern="DELETE" maxlength="6"></label></p>' +
+        '<p><button type="submit">Permanently delete account</button></p></form>') +
       '<p>In the app, choose Backup and account, then Review account deletion. Transfer ownership of any family vaults you own before deletion. Contact support if a transfer is blocking your request.</p>' +
       '<p>Copies you saved or shared outside MediVault, including your Google Drive backups, remain under your control.</p>' +
       (policy ? '<p><a href="/privacy">MediVault privacy policy</a></p>' : '')) : null
@@ -58,12 +83,13 @@ function matchesToken(expected, authorization) {
 function mountReleaseControls(app, hasDatabase) {
   for (const feature of Object.keys(features)) pilotEnabled(feature);
   const { privacy, deletion } = publicPages(process.env);
-  for (const [path, html] of [['/privacy', privacy], ['/delete-account', deletion]]) {
-    if (!html) continue;
-    app.get(path, (_req, res) => res.set({
-      'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
-      'X-Content-Type-Options': 'nosniff'
-    }).type('html').send(html));
+  if (privacy) app.get('/privacy', (_req, res) => res.set({
+    'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
+    'X-Content-Type-Options': 'nosniff'
+  }).type('html').send(privacy));
+  if (deletion) {
+    app.use('/delete-account', publicDeletionRouter(hasDatabase,
+      (notice, done) => publicPages(process.env, notice, done).deletion, process.env.MEDIVAULT_DELETION_EMAIL));
   }
 
   const counts = {};

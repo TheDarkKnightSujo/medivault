@@ -1,3 +1,4 @@
+import { MedicalUseNotice } from '../components/MedicalUseNotice';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   StyleSheet,
@@ -220,6 +221,7 @@ export const AnalyticsDashboard: React.FC = () => {
       </View>
 
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+        <MedicalUseNotice />
         {/* 2. CATEGORY TABS SELECTOR */}
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.categoryRow}>
           {CATEGORY_TABS.map((cat) => {

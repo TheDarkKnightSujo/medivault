@@ -1,4 +1,5 @@
 const { Router } = require('express');
+const { issueReplyReceipt } = require('../services/chatReplyReports');
 const { notify } = require('../services/notifications');
 const access = require('../db/careAccess');
 const dbQueries = require('../db/queries');
@@ -140,7 +141,7 @@ function careAccessRouter(formatReportMeasurements, authorize) {
     const allowed = await access.auditGrantResult(active.vaultId, req.userId, req.params.id, active.grant.revision, true);
     if (!allowed) return unavailable(res);
     await notify('clinician_chat_reply', { userId: req.userId });
-    return res.json({ success: true, ...result });
+    return res.json({ success: true, ...result, replyReceipt: issueReplyReceipt(req, result.answer) });
   }));
 
   router.use((error, req, res, next) => {

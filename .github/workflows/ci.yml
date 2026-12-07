@@ -31,9 +31,6 @@ jobs:
     defaults:
       run:
         working-directory: server
-    env:
-      DATABASE_URL: postgresql://medivault:disposable-ci-password@127.0.0.1:${{ job.services.postgres.ports[5432] }}/medivault_test
-      MEDIVAULT_TEST_DATABASE_URL: postgresql://medivault:disposable-ci-password@127.0.0.1:${{ job.services.postgres.ports[5432] }}/medivault_test
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -43,6 +40,13 @@ jobs:
           cache-dependency-path: server/package-lock.json
       - run: npm ci
       - run: npm test
+      - name: Configure test database
+        env:
+          POSTGRES_PORT: ${{ job.services.postgres.ports['5432'] }}
+        run: |
+          test -n "$POSTGRES_PORT"
+          test_db="postgresql://medivault:disposable-ci-password@127.0.0.1:$POSTGRES_PORT/medivault_test"
+          printf 'DATABASE_URL=%s\nMEDIVAULT_TEST_DATABASE_URL=%s\n' "$test_db" "$test_db" >> "$GITHUB_ENV"
       - run: npm run db:migrate
       - run: npm run db:check
       - run: npm run test:integration

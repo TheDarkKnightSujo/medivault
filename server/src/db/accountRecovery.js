@@ -8,11 +8,12 @@ const { archiveSizeEstimate, snapshotArchive } = require('./vaultArchive');
 const challengeDigest = (user, purpose, jti, code) => createHmac('sha256', getJwtSecret())
   .update(JSON.stringify(['account-recovery', user.id, user.email, purpose, jti, code])).digest('hex');
 
-async function findRecoveryUser(client, lookup, reset = false) {
+async function findRecoveryUser(client, lookup, purpose) {
   const { rows } = await client.query(`
     SELECT id, LOWER(TRIM(email)) AS email FROM users
-    WHERE ${reset ? "LOWER(TRIM(email)) = $1 AND password_email_verified AND COALESCE(password_hash, '') <> ''" :
-      "id = $1 AND (is_email_verified OR password_email_verified) AND COALESCE(email, '') <> ''"}
+    WHERE ${purpose === 'reset' ? "LOWER(TRIM(email)) = $1 AND password_email_verified AND COALESCE(password_hash, '') <> ''" :
+      purpose === 'web-delete' ? 'LOWER(TRIM(email)) = $1 AND (is_email_verified OR password_email_verified)' :
+        "id = $1 AND (is_email_verified OR password_email_verified) AND COALESCE(email, '') <> ''"}
     LIMIT 2
   `, [lookup]);
   return rows.length === 1 ? rows[0] : null;
@@ -26,7 +27,7 @@ async function assertActiveSession(client, userId, jti) {
 }
 
 async function issueChallenge(lookup, purpose, jti = '') {
-  const user = await findRecoveryUser(db, lookup, purpose === 'reset');
+  const user = await findRecoveryUser(db, lookup, purpose);
   if (!user) return null;
   const code = String(randomInt(0, 1000000)).padStart(6, '0');
   const hash = challengeDigest(user, purpose, jti, code);
@@ -64,7 +65,7 @@ async function consumeChallenge(client, user, purpose, jti, code) {
 
 async function resetPassword(email, code, password) {
   return db.transaction(async client => {
-    const user = await findRecoveryUser(client, email, true);
+    const user = await findRecoveryUser(client, email, 'reset');
     if (!user) return false;
     if (!(await client.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [user.id])).rowCount) return false;
     if (!await consumeChallenge(client, user, 'reset', '', code)) return false;
@@ -170,14 +171,25 @@ async function deletionImpact(client, actor) {
 }
 
 async function deleteAccount(userId, jti, code) {
+  return deleteVerifiedAccount(userId, jti, code, 'delete');
+}
+
+async function deleteAccountFromWeb(email, code) {
+  const user = await findRecoveryUser(db, email, 'web-delete');
+  if (!user) return false;
+  return deleteVerifiedAccount(user.id, '', code, 'web-delete');
+}
+
+async function deleteVerifiedAccount(userId, jti, code, purpose) {
   return db.transaction(async client => {
     await client.query("SELECT id FROM vaults WHERE owner_user_id = $1 AND kind = 'personal' FOR UPDATE", [userId]);
     await client.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [userId]);
-    await assertActiveSession(client, userId, jti);
+    if (purpose === 'delete') await assertActiveSession(client, userId, jti);
+    const user = await findRecoveryUser(client, userId);
+    if (purpose === 'web-delete' && !await consumeChallenge(client, user, purpose, jti, code)) return false;
     const impact = await deletionImpact(client, userId);
     if (!impact.canDelete) throw new RecoveryError(409, 'Transfer ownership of your family vaults before deleting your account.');
-    const user = await findRecoveryUser(client, userId);
-    if (!await consumeChallenge(client, user, 'delete', jti, code)) return false;
+    if (purpose === 'delete' && !await consumeChallenge(client, user, purpose, jti, code)) return false;
     await client.query('DELETE FROM email_verifications WHERE email = $1', [user.email]);
     await client.query('DELETE FROM vault_invitations WHERE email = $1 OR (invited_by = $2 AND status = \'pending\')', [user.email, userId]);
     await client.query('DELETE FROM clinician_grants WHERE clinician_email = $1', [user.email]);
@@ -197,5 +209,5 @@ async function purgeExpiredAccountRecovery() {
 }
 
 module.exports = {
-  issueChallenge, resetPassword, createExportTicket, downloadExport, deletionImpact, deleteAccount, purgeExpiredAccountRecovery
+  issueChallenge, resetPassword, createExportTicket, downloadExport, deletionImpact, deleteAccount, deleteAccountFromWeb, purgeExpiredAccountRecovery
 };
