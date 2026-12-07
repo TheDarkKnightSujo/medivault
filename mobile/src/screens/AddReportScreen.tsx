@@ -1,3 +1,4 @@
+import { MedicalUseNotice } from '../components/MedicalUseNotice';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   StyleSheet,
@@ -774,7 +775,8 @@ export const AddReportScreen: React.FC<{ startWithInbox?: boolean }> = ({ startW
         onRequestClose={() => { setIsOcrModalVisible(false); setPreviewUri(null); }}
       >
         <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: theme.card }]}>
+          <View style={[styles.modalCard, { backgroundColor: theme.card, maxHeight: '95%' }]}>
+            <ScrollView keyboardShouldPersistTaps="handled">
             <View style={styles.modalHeader}>
               <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>OCR & AI Report Scanner</Text>
               <TouchableOpacity onPress={() => setIsOcrModalVisible(false)}>
@@ -785,6 +787,7 @@ export const AddReportScreen: React.FC<{ startWithInbox?: boolean }> = ({ startW
             <Text style={{ fontSize: 13, color: theme.textSecondary, marginBottom: 12 }}>
               Upload a lab report, paste its text, or try a preset.
             </Text>
+            <MedicalUseNotice ai="scan" />
 
             <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
               <TouchableOpacity
@@ -908,6 +911,7 @@ export const AddReportScreen: React.FC<{ startWithInbox?: boolean }> = ({ startW
                 <Text style={{ color: '#FFF', fontWeight: '800' }}>Auto-Fill Form</Text>
               </TouchableOpacity>
             </View>
+            </ScrollView>
           </View>
         </View>
       </Modal>

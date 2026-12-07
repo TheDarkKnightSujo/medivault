@@ -1,0 +1,29 @@
+Effective December 7, 2026
+
+MediVault operates the MediVault app and service. Contact medivault3@gmail.com for privacy questions, access requests, or help deleting your account.
+
+Information we collect and why
+
+We use your email and sign-in information to verify your identity and keep your account secure. We store the optional profile and emergency contact details you provide; lab reports, photos and original files you upload; extracted text, biomarker readings and notes; and your vault memberships, invitations, permissions, reminders and activity needed to operate the service. This information lets you organize and compare reports, make PDFs, receive reminders and control who can see shared reports.
+
+We process questions and relevant report content to answer queries about your vault. If you flag a reply, MediVault stores the selected reply and your reason so an operator can investigate. A flagged reply may contain health information. Review extracted values and answers against the original report. MediVault does not sell personal information.
+
+Service providers and sharing
+
+Render hosts the backend in the United States. Neon provides the database that stores account and vault data. Google Firebase Authentication processes Google sign-in. Gmail delivers verification codes and access notifications. Notification emails describe the event without including lab results or conversation text. Google Drive stores backups and exports that you choose to save in your Drive account. Encrypted backups and readable PDF exports are separate options. You can manage those files through Google Drive.
+
+The current hosted version processes report extraction and search within MediVault without sending lab reports or chat questions to an external AI model provider. We will update this policy before enabling external AI processing.
+
+Family members and clinicians can access only the vault material allowed by their assigned role or sharing grant. You can manage access in the app. Revoking access does not delete files someone already exported.
+
+Retention and deletion
+
+We retain account and vault data while needed to provide the account and the features you use. We retain lab reports and originals until you remove them or delete your account. Verification codes expire after 10 minutes. In-app notifications are scheduled for removal after 90 days and flagged replies after 30 days. Expired records are cleared by scheduled cleanup.
+
+To request an export or delete your account in the app, open Backup and account. You can also use the public account-deletion page at https://medivault-r8pa.onrender.com/delete-account without installing the app. Request a code at your verified account email, then enter it and confirm deletion. Transfer ownership of any family vault you own before deleting your account. Email medivault3@gmail.com if you cannot use the form or need help with a transfer.
+
+Deletion removes your account, sessions, personal vault, reports, drafts and other associated records from the active service, and revokes applicable access grants. Records already shared into a family vault and de-identified activity may remain for that vault. Database recovery history expires according to the configured Neon recovery window. Copies exported to your device or Google Drive, and copies other recipients saved, remain with their respective holders.
+
+Contact
+
+Email medivault3@gmail.com to request access, correction, export or deletion, or to ask how your information is handled.

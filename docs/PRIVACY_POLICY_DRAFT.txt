@@ -1,0 +1,18 @@
+[DRAFT FOR PUBLISHER REVIEW - DO NOT PUBLISH AS WRITTEN]
+Effective date [EFFECTIVE DATE]
+MediVault is operated by [PUBLISHER LEGAL NAME]. Contact us at [CONTACT PRIVACY EMAIL] for privacy questions or requests.
+
+What MediVault processes
+The service processes your sign-in email, verification and session information, optional profile and emergency contact details, lab reports and images you add, extracted text, reviewed biomarker values, notes, invitations and permissions, and reminders you set. It processes chat questions and any relevant report material needed to answer them. If you report a chat reply, we store the selected reply and reason for authorized review. A reply may include health information.
+
+How this information is used
+We use the information to authenticate you, store and display reports, show trends, prepare PDFs, schedule reminders, and carry out sharing, recovery, and account requests you initiate. People you invite can see the reports and features permitted by their grant. Email notifications for changes to access contain a generic description and verification emails contain a temporary code.
+
+Service providers and AI
+[VERIFY PRODUCTION PROVIDERS, DATA REGION, AND PROVIDER RETENTION BEFORE PUBLICATION]
+The production database stores account and vault data. Firebase Authentication processes Google sign-in. Our configured email sender delivers verification and access notifications. When you connect Google Drive and choose a backup or export, Google Drive stores the resulting file in your account. An encrypted backup and a readable PDF export serve different purposes. Manage these files in Google Drive.
+MediVault performs OCR and may send extracted report text or the document to a configured AI processing provider when needed for extraction. Chat can send your question, relevant report excerpts, and applicable conversation history or profile context to its configured model provider. Embedding providers may receive text used to index and search reports. List the providers used in production and their respective purposes here [VERIFY PROVIDER LIST]. AI outputs can contain errors. Check extracted readings and chat answers against the original report.
+
+Access, retention, and deletion
+Use Backup and account to request a copy of your account data or delete your account. You can also use the public MediVault account-deletion page and verify the request by email without installing the app. Transfer ownership of any family vault you own first. If ownership or account access blocks your request, contact [CONTACT PRIVACY EMAIL].
+Active reports and originals stay in your vault while you retain them. Deleted accounts lose their sessions and personal vault data. Shared family records and de-identified activity history may remain in the family vault. Chat reply reports are kept for review for up to 30 days in the live application database unless removed sooner. Copies you exported to Drive or shared outside MediVault remain under your control. [VERIFY BACKUP RETENTION, DELETION PROPAGATION, AND APPLICABLE REQUEST RIGHTS BEFORE PUBLICATION]

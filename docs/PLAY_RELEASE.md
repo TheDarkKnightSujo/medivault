@@ -7,8 +7,9 @@ credentials for staging. [Play App Signing](https://support.google.com/googlepla
 ## Configure and build
 
 1. Configure hosted staging and production with HTTPS, Neon PostgreSQL with
-   pgvector, Firebase, SMTP, and the intended AI providers. Use isolated
-   environments. From the API release, run migrations through 0007 and run
+   pgvector, Firebase, transactional email, and the intended AI providers. Use
+   isolated environments. Follow the [Render deployment setup](#render-deployment).
+   From the API release, run migrations through 0008 and run
    the readiness check before routing traffic. Follow the [staging runbook](STAGING.md).
    Set a stable per-environment MEDIVAULT_BACKUP_KEY in the deployment secret
    store and protect a recovery copy of that key. New encrypted Drive archives
@@ -50,36 +51,94 @@ credentials for staging. [Play App Signing](https://support.google.com/googlepla
    on macOS or a hosted macOS runner with the Apple developer account. The
    Android debug checks and synthetic certificates do not validate store signing.
 
+## Render deployment
+
+Use the root [Render Blueprint](../render.yaml) to create one Free Docker web
+service named MediVault for the pilot. Connect the GitHub repository after the
+release changes are pushed. The Blueprint uses the server directory and sets
+/api/health as the deployment health check. It disables automatic code deploys
+so a reviewed release can be deployed after its target database is ready.
+[Render Blueprints](https://render.com/docs/blueprints)
+
+Enter the intended environment's Neon DATABASE_URL in Render. Apply pending
+migrations to that database before deploying, then verify with npm run db:check
+from server/. The API checks migration readiness during startup.
+Set FIREBASE_PROJECT_ID, the stable MEDIVAULT_BACKUP_KEY, the approved policy
+text, the monitored deletion mailbox, and the selected AI provider keys.
+Render generates the JWT secret and metrics token. Put the actual Render HTTPS
+origin plus /api in the mobile build's EXPO_PUBLIC_API_BASE_URL.
+
+Configure Gmail API delivery over HTTPS because Render Free blocks standard
+SMTP ports. In an appropriate Google Cloud project, enable the Gmail API and
+create a dedicated web OAuth client for MediVault's sending mailbox. Add
+https://developers.google.com/oauthplayground as an authorized redirect URI.
+In Google's OAuth Playground, select Use your own OAuth credentials, authorize
+only https://www.googleapis.com/auth/gmail.send while signed in as the sender,
+and exchange the code for a refresh token. Store GMAIL_CLIENT_ID,
+GMAIL_CLIENT_SECRET, GMAIL_REFRESH_TOKEN and GMAIL_SENDER_EMAIL in Render.
+Use the account you authorized as the sender. Tokens issued while the OAuth
+app is in Testing expire after seven days. Complete Google OAuth publishing
+and any required verification before relying on the setup for a public release.
+Test login, account export, browser deletion, and invitations with synthetic
+users and mailboxes.
+[Render Free limitations](https://render.com/docs/free) ·
+[Gmail send scopes](https://developers.google.com/workspace/gmail/api/auth/scopes) ·
+[OAuth refresh-token reference](https://developers.google.com/identity/protocols/oauth2#expiration)
+
+For the requested lightweight uptime job, schedule a GET to the public
+onrender.com /api/health URL every 10 minutes from an external scheduler
+such as cron-job.org. This endpoint needs no headers or credentials. Run one
+manual check after deploy and review the scheduled results. Render's native
+cron jobs have a monthly charge. Render Free has a 15-minute idle threshold,
+can restart, and shares its 750 monthly instance hours across the workspace.
+A periodic probe reduces cold starts while it runs within these limits.
+[Render free plan](https://render.com/docs/free) ·
+[Render cron pricing](https://render.com/docs/cronjobs#billing) ·
+[External scheduler](https://cron-job.org/en/)
+
 ## Publish public pages and declarations
 
-Mount the publisher-approved UTF-8 text file on the API host and set
-MEDIVAULT_PRIVACY_POLICY_FILE. The API serves it as HTML at /privacy. Point
+Review the [privacy policy draft](PRIVACY_POLICY_DRAFT.txt) against the actual
+production providers, retention, and publisher identity. Set the approved
+multiline copy in MEDIVAULT_PRIVACY_POLICY_TEXT on Render. On a host that
+mounts policy files, put the approved UTF-8 file path in
+MEDIVAULT_PRIVACY_POLICY_FILE. The API serves the copy as HTML at /privacy. Point
 EXPO_PUBLIC_PRIVACY_URL at that public HTTPS URL. The owner supplies the legal
 publisher name, contact details, data categories, sharing purposes, configured
 service providers, and retention rules. Check the text against the actual data
 flow, including OCR, AI, email, cloud backups, and clinician access.
 
 Set MEDIVAULT_DELETION_EMAIL to a monitored support mailbox. The public
-/delete-account page provides a route to initiate a request without the app.
-Support verifies ownership via the registered email and guides the requester
-through verified in-app deletion. If access or family ownership blocks deletion,
-resolve it using the account recovery or transfer process and track the request
-through completion. Keep reminder, backup, shared-vault, and snapshot retention
+/delete-account page has an email verification form and a permanent deletion
+confirmation. It completes eligible requests in the browser. If family ownership
+blocks deletion, help the requester transfer ownership through account recovery
+and track the request through completion using the support mailbox. Keep reminder, backup, shared-vault, and snapshot retention
 consistent with the approved disclosures. Test the link, mailbox, and process
 using a synthetic account before submitting the URL to Play.
 [Play account deletion](https://support.google.com/googleplay/android-developer/answer/13327111)
 
 Complete Health apps, Data safety, App access and other declarations against
 the deployed service. Use synthetic reviewer credentials and synthetic reports.
-Review listing and app claims about interpretation or medical functionality
-against Play's health policy before submission. Record the Play release and
+Include the medical-use disclaimer from the app on the Play listing if the
+publisher confirms the non-medical-device classification. Verify the assembled
+manifest contains only permissions used by the release and test camera capture,
+image selection, and notifications on a Play-installed build. Record the Play release and
 approval separately from local build results.
 [Play health policy](https://support.google.com/googleplay/android-developer/answer/16679511)
 
+## AI reply moderation
+
+Designate an operator with authorized database access. Use npm run chat:reports
+from server to list report IDs and reasons. Use npm run chat:reports -- show <id>
+to review a selected reply in a private terminal. Use npm run chat:reports --
+resolve <id> after review. The queue expires reports after 30 days and is scoped
+to the submitting account for deletion. Keep flagged content out of team chats
+and incident logs. Verify Report this reply in both vault chat and clinician chat.
+
 ## Notifications
 
-Set MEDIVAULT_NOTIFICATION_EMAIL_ENABLED=true with the configured SMTP sender to
-send invitation and access-change emails. Email includes a generic event and
+Set MEDIVAULT_NOTIFICATION_EMAIL_ENABLED=true with the configured email transport
+to send invitation and access-change emails. Email includes a generic event and
 where to open MediVault. Chat replies are announced in the in-app inbox without
 report or conversation content. Legacy pending invitations appear automatically
 in the inbox. To verify delivery, use synthetic accounts with authorized test

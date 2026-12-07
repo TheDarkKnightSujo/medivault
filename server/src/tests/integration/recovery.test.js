@@ -12,6 +12,11 @@ process.env.GROQ_API_KEY = 'test-only';
 process.env.GEMINI_API_KEY = '';
 process.env.OPENAI_API_KEY = '';
 process.env.PORT = '0';
+process.env.MEDIVAULT_DELETION_EMAIL = 'privacy@example.invalid';
+process.env.SMTP_HOST = '127.0.0.1';
+process.env.SMTP_USER = 'synthetic-mail-user';
+process.env.SMTP_PASS = 'synthetic-mail-password';
+process.env.MEDIVAULT_NOTIFICATION_EMAIL_ENABLED = 'false';
 process.env.MEDIVAULT_BACKUP_KEY = 'b3'.repeat(32);
 
 const db = require('../../db');
@@ -257,6 +262,34 @@ test('Phase 3 recovery API with a disposable database and synthetic services', {
       assert.equal((await call(other, restorePath, { fileId: 'legacy-file', previewToken: legacy.body.previewToken },
         other.id, true)).body.restoredCount, 1);
       assert.equal((await queries.getAllReports(other.id))[0].rawMeasurements.hdl, 55);
+    });
+
+    await t.test('browser deletion requires the emailed code without an app or login session', async () => {
+      const disposable = await newAccount('Browser deletion test');
+      const root = base.slice(0, -4) + '/delete-account';
+      const page = await realFetch(root);
+      assert.equal(page.status, 200);
+      assert.equal(page.headers.get('cache-control'), 'no-store');
+      assert.match(await page.text(), /action="\/delete-account\/confirm"/);
+      const postForm = (path, form, headers) => realFetch(root + '/' + path, {
+        method: 'POST', body: new URLSearchParams(form), headers
+      });
+      assert.equal((await postForm('request', { email: disposable.email }, { 'Sec-Fetch-Site': 'cross-site' })).status, 403);
+      const requested = await postForm('request', { email: disposable.email });
+      assert.equal(requested.status, 200);
+      const unknown = await postForm('request', { email: 'unknown-account@example.invalid' });
+      assert.equal(await requested.text(), await unknown.text());
+      for (let tick = 0; tick < 60 && !sent.has(disposable.email + ':delete'); tick++) {
+        await new Promise(resolve => setTimeout(resolve, 25));
+      }
+      const code = sent.get(disposable.email + ':delete');
+      assert.match(code, /^\d{6}$/);
+      assert.equal((await postForm('confirm', { email: disposable.email, code, confirmation: 'delete' })).status, 400);
+      assert.equal((await postForm('confirm', { email: disposable.email, code: code === '111111' ? '222222' : '111111', confirmation: 'DELETE' })).status, 400);
+      assert.equal((await call(disposable, '/account/delete', { code, confirmation: 'DELETE' })).status, 401);
+      assert.equal((await postForm('confirm', { email: disposable.email, code, confirmation: 'DELETE' })).status, 200);
+      assert.equal((await call(disposable, '/profile')).status, 401);
+      assert.equal((await postForm('confirm', { email: disposable.email, code, confirmation: 'DELETE' })).status, 400);
     });
 
     await t.test('account export is scoped, reset revokes sessions, and deletion preserves family data', async () => {

@@ -1,3 +1,4 @@
+import { MedicalUseNotice } from '../components/MedicalUseNotice';
 import { describeMeasurement, describeReferenceRange } from '../utils/measurementDisplay';
 import React, { useEffect, useState } from 'react';
 import {
@@ -197,6 +198,7 @@ export const ReportDetailScreen: React.FC = () => {
           ) : null}
         </View>
 
+        <MedicalUseNotice />
         <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border }]}>
           <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>
             Evaluated Biomarkers ({report.measurements?.length || 0})

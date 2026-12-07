@@ -32,7 +32,7 @@ test('fresh schema requires the release migration step and reapplying does no wr
   await db.query('CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public');
   const executor = await createSchema(t);
   await assert.rejects(assertDatabaseReady({ executor }), /Run npm run db:migrate/);
-  assert.deepEqual(await runMigrations({ executor }), ['0001_baseline.sql', '0002_vector_index.sql', '0003_reviewed_measurements.sql', '0004_vault_access.sql', '0005_account_recovery.sql', '0006_follow_up_reminders.sql', '0007_notifications.sql']);
+  assert.deepEqual(await runMigrations({ executor }), ['0001_baseline.sql', '0002_vector_index.sql', '0003_reviewed_measurements.sql', '0004_vault_access.sql', '0005_account_recovery.sql', '0006_follow_up_reminders.sql', '0007_notifications.sql', '0008_release_safety.sql']);
   await assertDatabaseReady({ executor });
   assert.deepEqual(await runMigrations({ executor }), []);
   const result = await executor.query("SELECT count(*)::int AS count FROM users WHERE id = 'primary_user'");
@@ -101,7 +101,7 @@ test('upgrade preserves pre-vault reports, draft files, and whole-vault clinicia
   await executor.query("INSERT INTO report_drafts (id, user_id, report_data) VALUES ('00000000-0000-4000-8000-000000000004','legacy-owner','{}')");
   await executor.query("INSERT INTO clinician_grants (id, patient_id, clinician_email) VALUES ('00000000-0000-4000-8000-000000000005','legacy-owner','provider@example.invalid')");
 
-  assert.deepEqual(await runMigrations({ executor }), ['0004_vault_access.sql', '0005_account_recovery.sql', '0006_follow_up_reminders.sql', '0007_notifications.sql']);
+  assert.deepEqual(await runMigrations({ executor }), ['0004_vault_access.sql', '0005_account_recovery.sql', '0006_follow_up_reminders.sql', '0007_notifications.sql', '0008_release_safety.sql']);
   const snapshot = await executor.query(`
     SELECT v.kind, r.id, d.vault_id AS draft_vault, g.scope, g.include_future, encode(s.original_file, 'hex') AS bytes
     FROM vaults v JOIN reports r ON r.vault_id = v.id JOIN report_sources s ON s.report_id = r.id

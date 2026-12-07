@@ -11,6 +11,8 @@ import {
   Platform,
   Alert
 } from 'react-native';
+import { MedicalUseNotice } from '../components/MedicalUseNotice';
+import { ReportChatReply } from '../components/ReportChatReply';
 import { ChatAnswer } from '../components/ChatAnswer';
 import { useMediVaultStore } from '../store/useMediVaultStore';
 import { useAppTheme } from '../theme/useAppTheme';
@@ -122,6 +124,7 @@ export const MedicalChatScreen: React.FC = () => {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
+        <MedicalUseNotice ai="chat" />
         {chatMessages.length === 0 && (
           <View style={[styles.welcomeCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
             <Text style={[styles.welcomeTitle, { color: theme.textPrimary }]}>
@@ -180,6 +183,8 @@ export const MedicalChatScreen: React.FC = () => {
                 ) : (
                   <ChatAnswer content={msg.content} color={theme.textPrimary} mutedColor={theme.textSecondary} />
                 )}
+
+                {!isUser && msg.replyReceipt && <ReportChatReply reply={msg.content} receipt={msg.replyReceipt} />}
 
                 {!isUser && citations.length > 0 && (
                   <View style={[styles.citationsContainer, { borderTopColor: theme.border }]}>

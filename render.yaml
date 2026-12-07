@@ -1,0 +1,34 @@
+services:
+  - type: web
+    name: MediVault
+    runtime: docker
+    plan: free
+    rootDir: server
+    dockerContext: .
+    healthCheckPath: /api/health
+    autoDeployTrigger: "off"
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: FIREBASE_PROJECT_ID
+        sync: false
+      - key: GMAIL_CLIENT_ID
+        sync: false
+      - key: GMAIL_CLIENT_SECRET
+        sync: false
+      - key: GMAIL_REFRESH_TOKEN
+        sync: false
+      - key: GMAIL_SENDER_EMAIL
+        sync: false
+      - key: MEDIVAULT_BACKUP_KEY
+        sync: false
+      - key: MEDIVAULT_PRIVACY_POLICY_TEXT
+        sync: false
+      - key: MEDIVAULT_DELETION_EMAIL
+        sync: false
+      - key: MEDIVAULT_METRICS_TOKEN
+        generateValue: true
+      - key: MEDIVAULT_NOTIFICATION_EMAIL_ENABLED
+        value: "true"
