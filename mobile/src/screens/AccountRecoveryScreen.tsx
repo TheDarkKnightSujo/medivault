@@ -1,3 +1,4 @@
+import { PrivacyPolicyLink } from '../components/PrivacyPolicyLink';
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import type { TextInputProps } from 'react-native';
@@ -22,8 +23,6 @@ export function AccountRecoveryScreen() {
   const [busy, setBusy] = useState(false);
   const [backups, setBackups] = useState<DriveBackup[] | null>(null);
   const [selected, setSelected] = useState<DriveBackup | null>(null);
-  const [newPassphrase, setNewPassphrase] = useState('');
-  const [repeatedPassphrase, setRepeatedPassphrase] = useState('');
   const [recoveryPassphrase, setRecoveryPassphrase] = useState('');
   const [preview, setPreview] = useState<RestorePreview | null>(null);
   const [action, setAction] = useState<'export' | 'delete' | null>(null);
@@ -41,7 +40,7 @@ export function AccountRecoveryScreen() {
     }
     await setGoogleAccessToken(user.googleAccessToken);
     setNotice('Connected to Google Drive as ' + user.email + '.');
-  }, setError, { allowRedirect: false });
+  }, setError, { requestDrive: true });
 
   useEffect(() => {
     setBackups(null);
@@ -109,9 +108,7 @@ export function AccountRecoveryScreen() {
 
   async function createBackup() {
     if (!googleAccessToken) return;
-    const { reportCount } = await recoveryApi.backup(googleAccessToken, newPassphrase);
-    setNewPassphrase('');
-    setRepeatedPassphrase('');
+    const { reportCount } = await recoveryApi.backup(googleAccessToken);
     setNotice('Encrypted backup saved with ' + reportCount + ' report(s).');
     setBackups(null);
     setSelected(null);
@@ -155,8 +152,8 @@ export function AccountRecoveryScreen() {
 
   return (
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <TouchableOpacity accessibilityRole="button" disabled={busy} onPress={() => setScreen('dashboard')}>
-        <Text style={{ color: theme.primary, fontWeight: '700' }}>← Back to vault</Text>
+      <TouchableOpacity accessibilityRole="button" disabled={busy} onPress={() => setScreen('more')}>
+        <Text style={{ color: theme.primary, fontWeight: '700' }}>← More</Text>
       </TouchableOpacity>
       <Text style={[styles.title, { color: theme.textPrimary }]}>Backup and account</Text>
       <View accessibilityLiveRegion="polite">
@@ -170,19 +167,12 @@ export function AccountRecoveryScreen() {
         <Text style={detailStyle}>{vaultName}</Text>
         {!isOwner ? <Text style={detailStyle}>The vault owner can back up and restore this vault.</Text> : <>
           <Text style={detailStyle}>
-            Keep your recovery passphrase somewhere safe. On a new device, sign in to MediVault, connect the same Google Drive,
-            and unlock the backup with that passphrase. A lost passphrase cannot be recovered.
+            Your backup is encrypted. To restore it on another device, sign in to the same MediVault account and connect the same Google Drive.
           </Text>
           {button(googleAccessToken ? 'Reconnect Google Drive' : 'Connect Google Drive', () => { void signInWithGoogle(); },
             canWrite && isGoogleReady)}
           {googleAccessToken && <>
-            {input('Recovery passphrase for new backup', { value: newPassphrase, onChangeText: setNewPassphrase, secureTextEntry: true })}
-            {input('Repeat recovery passphrase', { value: repeatedPassphrase, onChangeText: setRepeatedPassphrase, secureTextEntry: true })}
-            <Text style={detailStyle}>
-              Use at least 12 characters. Saving a backup replaces this vault’s previous encrypted backup in the connected Drive.
-            </Text>
-            {button('Save encrypted backup', () => { void run(createBackup); },
-              canWrite && newPassphrase.trim().length >= 12 && newPassphrase === repeatedPassphrase)}
+            {button('Save encrypted backup', () => { void run(createBackup); })}
             {button('Find backups to restore', () => { void run(loadBackups); })}
           </>}
           {backups?.length === 0 && <Text style={detailStyle}>No MediVault backups were found in this Drive.</Text>}
@@ -192,7 +182,7 @@ export function AccountRecoveryScreen() {
               onPress={() => chooseBackup(file)}
               style={[styles.input, { borderColor: selected?.id === file.id ? theme.primary : theme.border }]}>
               <Text style={{ color: theme.textPrimary, fontWeight: '700' }}>
-                {file.legacy ? 'Legacy JSON backup' : file.name === 'medivault-archive-' + vaultId + '.json'
+                {file.legacy ? 'Legacy JSON backup' : file.name === 'medivault-archive-managed-' + vaultId + '.json'
                   ? 'Encrypted backup for this vault' : file.name}
               </Text>
               <Text style={detailStyle}>{new Date(file.modifiedTime).toLocaleString()}</Text>
@@ -200,12 +190,12 @@ export function AccountRecoveryScreen() {
           ))}
           {selected && <>
             {selected.legacy ? <Text style={detailStyle}>Legacy backups contain report details and readings. Original files and OCR text were excluded when those backups were created.</Text>
-              : input('Backup recovery passphrase', { value: recoveryPassphrase, secureTextEntry: true, onChangeText: value => {
+              : selected.requiresPassphrase !== false ? input('Original backup passphrase', { value: recoveryPassphrase, secureTextEntry: true, onChangeText: value => {
                 setRecoveryPassphrase(value);
                 setPreview(null);
-              } })}
+              } }) : null}
             {button('Preview restore', () => { void run(previewRestore); },
-              canWrite && (selected.legacy || recoveryPassphrase.trim().length >= 12))}
+              canWrite && (selected.legacy || selected.requiresPassphrase === false || recoveryPassphrase.trim().length >= 12))}
           </>}
           {preview && <View style={[styles.preview, { borderColor: theme.border }]}>
             <Text style={headingStyle}>Restore to {preview.destination.name}</Text>
@@ -247,15 +237,17 @@ export function AccountRecoveryScreen() {
           </Text>
         </>}
         {(action === 'export' || (action === 'delete' && impact?.canDelete)) && <>
-          <Text style={detailStyle}>Verify this action with a six-digit code sent to {profile.email}.</Text>
-          {button(codeSent ? 'Resend code' : 'Send email code', () => { void run(async () => {
-            await recoveryApi.requestCode(action);
+          <Text style={detailStyle}>Verify this action with a six-digit code.</Text>
+          {button(codeSent ? 'Request another code' : 'Request verification code', () => { void run(async () => {
+            const { deliveredVia } = await recoveryApi.requestCode(action);
             setCode('');
             setCodeSent(true);
-            setNotice('Check your email for the verification code. It expires in 10 minutes.');
+            setNotice(deliveredVia === 'console'
+              ? 'Find the verification code in the terminal where the MediVault server is running. It expires in 10 minutes.'
+              : 'Check ' + profile.email + ' for the verification code. It expires in 10 minutes.');
           }); })}
           {codeSent && <>
-            {input('Six-digit email code', { value: code, onChangeText: setCode, keyboardType: 'number-pad', maxLength: 6 })}
+            {input('Six-digit verification code', { value: code, onChangeText: setCode, keyboardType: 'number-pad', maxLength: 6 })}
             {action === 'delete' && input('Type DELETE to confirm', {
               value: confirmation, onChangeText: setConfirmation, autoCapitalize: 'characters'
             })}
@@ -268,6 +260,7 @@ export function AccountRecoveryScreen() {
           <Text style={{ color: theme.primary, fontWeight: '700' }}>Cancel</Text>
         </TouchableOpacity>}
       </View>
+      <PrivacyPolicyLink />
     </ScrollView>
   );
 }

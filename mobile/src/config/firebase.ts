@@ -3,8 +3,6 @@ import {
   getAuth, 
   GoogleAuthProvider, 
   signInWithPopup, 
-  signInWithRedirect,
-  getRedirectResult,
   signInWithCredential,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
@@ -45,25 +43,16 @@ try {
   auth = getAuth(app);
 }
 
-const googleProvider = new GoogleAuthProvider();
-
-// Safe fallbacks for web-only methods when running on native platforms
+// Safe fallback for the web-only popup on native platforms
 const safeSignInWithPopup = typeof signInWithPopup === 'function' ? signInWithPopup : async () => {
   throw new Error('Popup auth is not supported on mobile native platforms.');
 };
-const safeSignInWithRedirect = typeof signInWithRedirect === 'function' ? signInWithRedirect : async () => {
-  throw new Error('Redirect auth is not supported on mobile native platforms.');
-};
-const safeGetRedirectResult = typeof getRedirectResult === 'function' ? getRedirectResult : async () => null;
 
 export { 
   app, 
   auth, 
-  googleProvider, 
   GoogleAuthProvider,
   safeSignInWithPopup as signInWithPopup, 
-  safeSignInWithRedirect as signInWithRedirect, 
-  safeGetRedirectResult as getRedirectResult, 
   signInWithCredential,
   signInWithEmailAndPassword, 
   createUserWithEmailAndPassword, 

@@ -1,4 +1,5 @@
 const { Router } = require('express');
+const { notify } = require('../services/notifications');
 const access = require('../db/careAccess');
 const dbQueries = require('../db/queries');
 const { audit, getVaultAccess } = require('../db/vaultAccess');
@@ -60,6 +61,7 @@ function careAccessRouter(formatReportMeasurements, authorize) {
       return res.status(400).json({ success: false, message: error.message });
     }
     const grant = await access.invite(req.vault.id, req.userId, normalized, allowChat, scope);
+    if (grant) await notify('clinician_invite', { email: normalized });
     return grant ? res.status(201).json(grant)
       : res.status(409).json({ success: false, message: 'This invitation is already active, the recipient is ineligible, or a selected report is unavailable.' });
   }));
@@ -74,12 +76,15 @@ function careAccessRouter(formatReportMeasurements, authorize) {
       return res.status(400).json({ success: false, message: error.message });
     }
     const grant = await access.setPermissions(req.params.id, req.vault.id, req.userId, allowChat, scope);
+    if (grant) await notify('clinician_updated', { email: grant.clinicianEmail });
     return grant ? res.json(grant) : unavailable(res);
   }));
 
   router.delete('/outgoing/:id', authorize('share'), handle(async (req, res) => {
-    return await access.revoke(req.params.id, req.vault.id, req.userId)
-      ? res.json({ success: true }) : unavailable(res);
+    const revoked = await access.revoke(req.params.id, req.vault.id, req.userId);
+    if (!revoked) return unavailable(res);
+    await notify('clinician_revoked', { email: revoked.clinician_email });
+    return res.json({ success: true });
   }));
 
   router.put('/incoming/:id', handle(async (req, res) => {
@@ -88,7 +93,10 @@ function careAccessRouter(formatReportMeasurements, authorize) {
       return res.status(400).json({ success: false, message: 'Choose whether to accept the invitation.' });
     }
     const grant = await access.respondToInvite(req.params.id, req.userId, accept);
-    return grant ? res.json(grant) : unavailable(res);
+    if (!grant) return unavailable(res);
+    const { invitedBy, ...visibleGrant } = grant;
+    if (accept) await notify('clinician_accepted', { userId: invitedBy });
+    return res.json(visibleGrant);
   }));
 
   router.get('/incoming/:id', handle(async (req, res) => {
@@ -130,7 +138,9 @@ function careAccessRouter(formatReportMeasurements, authorize) {
       sharedReportsOnly: true, grant: active.grant
     });
     const allowed = await access.auditGrantResult(active.vaultId, req.userId, req.params.id, active.grant.revision, true);
-    return allowed ? res.json({ success: true, ...result }) : unavailable(res);
+    if (!allowed) return unavailable(res);
+    await notify('clinician_chat_reply', { userId: req.userId });
+    return res.json({ success: true, ...result });
   }));
 
   router.use((error, req, res, next) => {

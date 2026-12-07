@@ -11,6 +11,7 @@ import {
   Platform,
   Alert
 } from 'react-native';
+import { ChatAnswer } from '../components/ChatAnswer';
 import { useMediVaultStore } from '../store/useMediVaultStore';
 import { useAppTheme } from '../theme/useAppTheme';
 import { apiService } from '../services/api';
@@ -84,9 +85,7 @@ export const MedicalChatScreen: React.FC = () => {
     setExpandedCitationMessageId((prev) => (prev === msgId ? null : msgId));
   };
 
-  const statusText = chatStatus
-    ? `${chatStatus.isDbAvailable ? 'pgvector Active' : 'Fallback Mode'} • ${chatStatus.chunksIndexed} chunks${chatStatus.pendingReports ? ' • ' + chatStatus.pendingReports + ' pending' : ''}`
-    : 'Connecting to RAG...';
+  const statusText = chatStatus?.pendingReports ? 'Preparing recent reports' : chatStatus && !chatStatus.isDbAvailable ? 'Report search unavailable' : '';
 
   return (
     <KeyboardAvoidingView
@@ -100,26 +99,8 @@ export const MedicalChatScreen: React.FC = () => {
         </TouchableOpacity>
 
         <View style={{ alignItems: 'center' }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            <Text style={{ fontSize: 16, marginRight: 4 }}>🛡️</Text>
-            <Text style={[styles.screenTitle, { color: theme.textPrimary }]}>MediVault AI</Text>
-          </View>
-          <View style={styles.ragBadge}>
-            <View
-              style={[
-                styles.ragDot,
-                { backgroundColor: chatStatus?.isDbAvailable ? '#38A169' : '#D69E2E' }
-              ]}
-            />
-            <Text
-              style={[
-                styles.ragBadgeText,
-                { color: chatStatus?.isDbAvailable ? '#38A169' : '#D69E2E' }
-              ]}
-            >
-              {statusText}
-            </Text>
-          </View>
+          <Text style={[styles.screenTitle, { color: theme.textPrimary }]}>MediVault chat</Text>
+          {!!statusText && <Text style={{ fontSize: 11, color: theme.textSecondary }}>{statusText}</Text>}
         </View>
 
         <TouchableOpacity
@@ -143,18 +124,14 @@ export const MedicalChatScreen: React.FC = () => {
       >
         {chatMessages.length === 0 && (
           <View style={[styles.welcomeCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
-            <View style={[styles.aiAvatarLarge, { backgroundColor: theme.primary + '18' }]}>
-              <Text style={{ fontSize: 32 }}>🤖</Text>
-            </View>
             <Text style={[styles.welcomeTitle, { color: theme.textPrimary }]}>
-              Clinical Health Intelligence
+              Ask about your reports
             </Text>
             <Text style={{ fontSize: 13, color: theme.textSecondary, textAlign: 'center', marginTop: 4, lineHeight: 18 }}>
-              Ask natural language questions about your blood test reports, biomarker trends, and historical checkups.
-              Every response is grounded in your verified medical records.
+              Look up a reading, compare results, or open the source report from a reply.
             </Text>
 
-            <Text style={[styles.suggestionsHeader, { color: theme.textPrimary }]}>Suggested Inquiries:</Text>
+            <Text style={[styles.suggestionsHeader, { color: theme.textPrimary }]}>Suggested questions</Text>
             <View style={styles.quickPromptsGrid}>
               {QUICK_PROMPTS.map((prompt, idx) => (
                 <TouchableOpacity
@@ -162,7 +139,7 @@ export const MedicalChatScreen: React.FC = () => {
                   style={[styles.quickPromptBtn, { backgroundColor: theme.container, borderColor: theme.border }]}
                   onPress={() => handleSend(prompt)}
                 >
-                  <Text style={{ fontSize: 14, marginRight: 6 }}>💡</Text>
+
                   <Text style={[styles.quickPromptText, { color: theme.textPrimary }]}>{prompt}</Text>
                 </TouchableOpacity>
               ))}
@@ -170,7 +147,7 @@ export const MedicalChatScreen: React.FC = () => {
 
             <TouchableOpacity style={styles.syncLink} onPress={handleSyncVectorStore}>
               <Text style={{ fontSize: 11, color: theme.primary, fontWeight: '700' }}>
-                🔄 Re-index all reports with Neon pgvector
+                Refresh report search
               </Text>
             </TouchableOpacity>
           </View>
@@ -189,11 +166,6 @@ export const MedicalChatScreen: React.FC = () => {
                 isUser ? styles.messageRowUser : styles.messageRowAssistant
               ]}
             >
-              {!isUser && (
-                <View style={[styles.assistantAvatar, { backgroundColor: theme.primary }]}>
-                  <Text style={{ fontSize: 14, color: '#FFF' }}>🛡️</Text>
-                </View>
-              )}
 
               <View
                 style={[
@@ -203,23 +175,22 @@ export const MedicalChatScreen: React.FC = () => {
                     : [styles.assistantBubble, { backgroundColor: theme.card, borderColor: theme.border }]
                 ]}
               >
-                <Text
-                  style={[
-                    styles.messageText,
-                    isUser ? styles.userMessageText : [styles.assistantMessageText, { color: theme.textPrimary }]
-                  ]}
-                >
-                  {msg.content}
-                </Text>
+                {isUser ? (
+                  <Text style={[styles.messageText, styles.userMessageText]}>{msg.content}</Text>
+                ) : (
+                  <ChatAnswer content={msg.content} color={theme.textPrimary} mutedColor={theme.textSecondary} />
+                )}
 
                 {!isUser && citations.length > 0 && (
-                  <View style={styles.citationsContainer}>
+                  <View style={[styles.citationsContainer, { borderTopColor: theme.border }]}>
                     <TouchableOpacity
                       style={[styles.citationToggleBtn, { backgroundColor: theme.container }]}
+                      accessibilityRole="button"
+                      accessibilityState={{ expanded: isExpanded }}
                       onPress={() => toggleCitation(msg.id)}
                     >
                       <Text style={{ fontSize: 11, color: theme.primary, fontWeight: '700' }}>
-                        📄 {citations.length} Verified Source Citation{citations.length > 1 ? 's' : ''}{' '}
+                        Sources ({citations.length}){' '}
                         {isExpanded ? '▲' : '▼'}
                       </Text>
                     </TouchableOpacity>
@@ -241,12 +212,9 @@ export const MedicalChatScreen: React.FC = () => {
                               <Text style={[styles.citationTitle, { color: theme.primary }]}>
                                 {c.reportTitle} →
                               </Text>
-                              <Text style={{ fontSize: 10, color: theme.optimalGreen, fontWeight: '800' }}>
-                                {(c.similarityScore * 100).toFixed(0)}% MATCH
-                              </Text>
                             </View>
                             <Text style={{ fontSize: 11, color: theme.textSecondary, marginTop: 2 }}>
-                              Lab: {c.labName} • {new Date(Number(c.dateCollectedEpochMs || Date.now())).toLocaleDateString()}
+                              {[c.labName, c.dateCollectedEpochMs ? new Date(Number(c.dateCollectedEpochMs)).toLocaleDateString() : null].filter(Boolean).join(' · ')}
                             </Text>
                             <Text style={[styles.citationExcerpt, { color: theme.textSecondary }]}>
                               "{c.excerpt}"
@@ -260,6 +228,7 @@ export const MedicalChatScreen: React.FC = () => {
 
                 {!isUser && msg.suggestedQuestions && msg.suggestedQuestions.length > 0 && (
                   <View style={styles.suggestedFollowUps}>
+                    <Text style={[styles.followUpLabel, { color: theme.textSecondary }]}>Follow-up questions</Text>
                     {msg.suggestedQuestions.map((sq, sqIdx) => (
                       <TouchableOpacity
                         key={sqIdx}
@@ -267,7 +236,7 @@ export const MedicalChatScreen: React.FC = () => {
                         onPress={() => handleSend(sq)}
                       >
                         <Text style={[styles.suggestedQuestionText, { color: theme.primary }]}>
-                          ↳ {sq}
+                          {sq}
                         </Text>
                       </TouchableOpacity>
                     ))}
@@ -280,14 +249,11 @@ export const MedicalChatScreen: React.FC = () => {
 
         {isAskingChat && (
           <View style={[styles.messageRow, styles.messageRowAssistant]}>
-            <View style={[styles.assistantAvatar, { backgroundColor: theme.primary }]}>
-              <Text style={{ fontSize: 14, color: '#FFF' }}>🛡️</Text>
-            </View>
             <View style={[styles.assistantBubble, { backgroundColor: theme.card, borderColor: theme.border, paddingVertical: 12 }]}>
               <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                 <ActivityIndicator size="small" color={theme.primary} />
                 <Text style={{ fontSize: 12, color: theme.textSecondary, marginLeft: 8, fontWeight: '600' }}>
-                  Scanning medical vectors & synthesizing response...
+                  Looking through your reports…
                 </Text>
               </View>
             </View>
@@ -336,38 +302,33 @@ const styles = StyleSheet.create({
   },
   backBtn: { paddingVertical: 6, paddingRight: 8 },
   screenTitle: { fontSize: 16, fontWeight: '800' },
-  ragBadge: { flexDirection: 'row', alignItems: 'center', marginTop: 2 },
-  ragDot: { width: 6, height: 6, borderRadius: 3, marginRight: 4 },
-  ragBadgeText: { fontSize: 10, fontWeight: '700' },
   clearBtn: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 },
   scrollContent: { padding: 12, flexGrow: 1 },
   welcomeCard: { borderRadius: 16, borderWidth: 1, padding: 18, alignItems: 'center', marginTop: 10, marginBottom: 16 },
-  aiAvatarLarge: { width: 64, height: 64, borderRadius: 32, justifyContent: 'center', alignItems: 'center', marginBottom: 10 },
   welcomeTitle: { fontSize: 18, fontWeight: '800' },
   suggestionsHeader: { fontSize: 13, fontWeight: '700', alignSelf: 'flex-start', marginTop: 18, marginBottom: 8 },
   quickPromptsGrid: { width: '100%', gap: 8 },
   quickPromptBtn: { flexDirection: 'row', alignItems: 'center', padding: 10, borderRadius: 10, borderWidth: 1 },
   quickPromptText: { fontSize: 12, fontWeight: '600', flex: 1 },
   syncLink: { marginTop: 14, padding: 6 },
-  messageRow: { flexDirection: 'row', marginVertical: 6, alignItems: 'flex-end' },
+  messageRow: { flexDirection: 'row', marginVertical: 8, alignItems: 'flex-start' },
   messageRowUser: { justifyContent: 'flex-end' },
   messageRowAssistant: { justifyContent: 'flex-start' },
-  assistantAvatar: { width: 28, height: 28, borderRadius: 14, justifyContent: 'center', alignItems: 'center', marginRight: 8, marginBottom: 4 },
   messageBubble: { maxWidth: '82%', borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10 },
   userBubble: { borderBottomRightRadius: 2 },
-  assistantBubble: { borderBottomLeftRadius: 2, borderWidth: 1 },
+  assistantBubble: { flex: 1, maxWidth: 620, minWidth: 0, borderRadius: 14, borderTopLeftRadius: 4, borderWidth: 1, paddingHorizontal: 14, paddingVertical: 12 },
   messageText: { fontSize: 14, lineHeight: 20 },
   userMessageText: { color: '#FFF', fontWeight: '500' },
-  assistantMessageText: { fontWeight: '400' },
-  citationsContainer: { marginTop: 10, borderTopWidth: 1, borderTopColor: '#E2E8F0', paddingTop: 8 },
-  citationToggleBtn: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, alignSelf: 'flex-start' },
+  citationsContainer: { marginTop: 14, borderTopWidth: 1, paddingTop: 10 },
+  citationToggleBtn: { paddingHorizontal: 10, paddingVertical: 8, borderRadius: 7, alignSelf: 'flex-start' },
   citationsList: { marginTop: 6, borderRadius: 8, padding: 8 },
   citationCard: { borderBottomWidth: 1, paddingBottom: 6, marginBottom: 6 },
-  citationTitle: { fontSize: 12, fontWeight: '700' },
+  citationTitle: { flexShrink: 1, fontSize: 13, lineHeight: 18, fontWeight: '700' },
   citationExcerpt: { fontSize: 11, fontStyle: 'italic', marginTop: 4 },
   suggestedFollowUps: { marginTop: 10, gap: 6 },
+  followUpLabel: { fontSize: 12, fontWeight: '600' },
   suggestedQuestionBtn: { borderWidth: 1, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6 },
-  suggestedQuestionText: { fontSize: 12, fontWeight: '600' },
+  suggestedQuestionText: { fontSize: 13, lineHeight: 18, fontWeight: '600' },
   inputContainer: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 8, borderTopWidth: 1 },
   inputField: { flex: 1, borderRadius: 20, borderWidth: 1, paddingHorizontal: 16, paddingVertical: 8, fontSize: 14, maxHeight: 100 },
   sendBtn: { width: 38, height: 38, borderRadius: 19, justifyContent: 'center', alignItems: 'center', marginLeft: 8 }

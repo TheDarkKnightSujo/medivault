@@ -228,6 +228,21 @@ async function saveReportSource(client, reportId, source) {
   `, [reportId, source.filename || null, source.mimeType || null, source.file || null, source.text]);
 }
 
+async function getReportFileDuplicates(vaultId, file, executor = db) {
+  if (!file) return [];
+  const fingerprint = createHash('sha256').update(file).digest('hex');
+  const { rows } = await executor.query(`
+    SELECT r.id, r.title, r.date_collected_epoch_ms
+    FROM report_sources s JOIN reports r ON r.id = s.report_id
+    WHERE r.vault_id = $1 AND s.file_fingerprint = $2
+    ORDER BY r.date_collected_epoch_ms DESC, r.id
+    LIMIT 5
+  `, [vaultId, fingerprint]);
+  return rows.map(row => ({
+    id: row.id, title: row.title, dateCollectedEpochMs: Number(row.date_collected_epoch_ms), exact: true
+  }));
+}
+
 async function createReport(vaultId, reportData, executor = db, actorId = vaultId) {
   const { title, labName, dateCollectedEpochMs, notes, measurements, measurementRecords, source, requestId, allowDuplicate } = reportData;
   const reportId = requestId
@@ -238,12 +253,8 @@ async function createReport(vaultId, reportData, executor = db, actorId = vaultI
       await client.query('SELECT id FROM vaults WHERE id = $1 FOR UPDATE', [vaultId]);
       const previous = await getReportById(reportId, vaultId, client);
       if (previous) return previous;
-      const fingerprint = source?.file ? createHash('sha256').update(source.file).digest('hex') : null;
-      const exact = fingerprint ? await client.query(`
-        SELECT r.id FROM report_sources s JOIN reports r ON r.id = s.report_id
-        WHERE r.vault_id = $1 AND s.file_fingerprint = $2
-      `, [vaultId, fingerprint]) : { rows: [] };
-      const matches = matchReportDuplicates(reportData, await getAllReports(vaultId, client), exact.rows.map(row => row.id));
+      const exact = await getReportFileDuplicates(vaultId, source?.file, client);
+      const matches = matchReportDuplicates(reportData, await getAllReports(vaultId, client), exact.map(report => report.id));
       if (matches.length) throw new ReportDuplicateError(matches);
     }
     const inserted = await client.query(`
@@ -503,6 +514,15 @@ async function queueUserReportsForIndexing(vaultId) {
   return result.rowCount;
 }
 
+async function getIndexBacklog(provider) {
+  const { rows } = await db.query(
+    'SELECT COUNT(*) AS pending, COALESCE(EXTRACT(EPOCH FROM NOW() - MIN(updated_at)), 0) AS age ' +
+    'FROM reports WHERE indexed_revision < index_revision OR index_provider IS DISTINCT FROM $1 OR index_format <> $2',
+    [provider, reportIndexFormat]
+  );
+  return rows[0];
+}
+
 async function getPendingReportCount(vaultId, provider) {
   const result = await db.query(
     'SELECT COUNT(*) AS count FROM reports WHERE vault_id = $1 AND (indexed_revision < index_revision OR index_provider IS DISTINCT FROM $2 OR index_format <> $3)',
@@ -567,6 +587,7 @@ module.exports = {
   getReportById,
   getReportOriginal,
   restoreReports,
+  getReportFileDuplicates,
   createReport,
   updateReport,
   deleteReport,

@@ -88,8 +88,7 @@ async function queryGroqChat(systemPrompt, query, conversationHistory = []) {
       });
 
       if (!response.ok) {
-        const errorText = await response.text();
-        throw new Error(`Groq ${model} error (${response.status}): ${errorText}`);
+        throw new Error(`Groq ${model} error (${response.status})`);
       }
 
       const data = await response.json();
@@ -97,7 +96,7 @@ async function queryGroqChat(systemPrompt, query, conversationHistory = []) {
       if (content) return { answer: content, model };
     } catch (err) {
       lastError = err;
-      console.warn(`[ragChatService] Groq ${model} failed:`, err.message);
+      console.warn(`[ragChatService] Groq ${model} failed:`);
     }
   }
 
@@ -151,8 +150,7 @@ async function queryGeminiChat(systemPrompt, query, conversationHistory = []) {
       });
 
       if (!response.ok) {
-        const errorText = await response.text();
-        throw new Error(`Gemini ${model} error (${response.status}): ${errorText}`);
+        throw new Error(`Gemini ${model} error (${response.status})`);
       }
 
       const data = await response.json();
@@ -160,7 +158,7 @@ async function queryGeminiChat(systemPrompt, query, conversationHistory = []) {
       if (text) return { answer: text, model };
     } catch (err) {
       lastError = err;
-      console.warn(`[ragChatService] Gemini ${model} failed:`, err.message);
+      console.warn(`[ragChatService] Gemini ${model} failed:`);
     }
   }
 
@@ -244,7 +242,7 @@ async function askMedicalAssistant(vaultId = 'primary_user', query, conversation
     try {
       profile = await dbQueries.getUserProfile(vaultId);
     } catch (err) {
-      console.warn('[ragChatService] Could not fetch user profile:', err.message);
+      console.warn('[ragChatService] Could not fetch user profile:');
     }
   }
 
@@ -254,8 +252,15 @@ async function askMedicalAssistant(vaultId = 'primary_user', query, conversation
     const queryVector = await embedQuery(query, provider);
     retrievedChunks = await dbQueries.findSimilarChunks(vaultId, queryVector, 5, provider, grant);
   } catch (error) {
-    console.warn('[RAG] Report search failed:', error.message);
+    console.warn('[RAG] Report search failed:');
     throw new Error('Report search is temporarily unavailable. Try again later.');
+  }
+
+  if (!retrievedChunks.length) {
+    return {
+      answer: 'I could not find report evidence to answer this question.',
+      citations: [], suggestedQuestions: [], retrievedChunksCount: 0, model: 'Report search'
+    };
   }
 
   // 4. Assemble Grounded System Prompt
@@ -270,7 +275,7 @@ async function askMedicalAssistant(vaultId = 'primary_user', query, conversation
       llmResult = await queryGroqChat(systemPrompt, query, conversationHistory);
       console.log(`[ragChatService] Groq succeeded with model ${llmResult.model}!`);
     } catch (groqErr) {
-      console.warn('[ragChatService] Groq failed, attempting Gemini:', groqErr.message);
+      console.warn('[ragChatService] Groq failed, attempting Gemini:');
     }
   }
 
@@ -280,7 +285,7 @@ async function askMedicalAssistant(vaultId = 'primary_user', query, conversation
       llmResult = await queryGeminiChat(systemPrompt, query, conversationHistory);
       console.log(`[ragChatService] Gemini succeeded with model ${llmResult.model}!`);
     } catch (geminiErr) {
-      console.warn('[ragChatService] Gemini failed:', geminiErr.message);
+      console.warn('[ragChatService] Gemini failed:');
     }
   }
 

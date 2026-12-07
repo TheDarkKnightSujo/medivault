@@ -67,6 +67,7 @@ export const AddReportScreen: React.FC<{ startWithInbox?: boolean }> = ({ startW
   const [drafts, setDrafts] = useState<ReviewDraftSummary[]>([]);
   const [draftBusy, setDraftBusy] = useState(false);
   const [draftError, setDraftError] = useState('');
+  const [duplicateFile, setDuplicateFile] = useState<ReportDuplicate | null>(null);
   const [savedDraft, setSavedDraft] = useState(false);
   const { width } = useWindowDimensions();
   const [reportSource, setReportSource] = useState<ReportSourceInput>();
@@ -185,6 +186,7 @@ export const AddReportScreen: React.FC<{ startWithInbox?: boolean }> = ({ startW
       setReviewFields(Object.fromEntries(draft.measurementRecords.map(record => [record.biomarkerId, record])));
       setHistoricValues({});
       setReportSource(saved.source);
+      setDuplicateFile(null);
       setSourceReviewed(false);
       setReviewPreviewUri(saved.mimeType?.startsWith('image/') && saved.source.fileBase64
         ? 'data:' + saved.mimeType + ';base64,' + saved.source.fileBase64
@@ -269,7 +271,49 @@ export const AddReportScreen: React.FC<{ startWithInbox?: boolean }> = ({ startW
     }
   };
 
+  const handleUploadReport = async (kind: 'pdf' | 'image') => {
+    if (isScanning) return;
+    setOcrStatusMessage(null);
+
+    try {
+      const pick = await DocumentPicker.getDocumentAsync({
+        type: kind === 'pdf' ? 'application/pdf' : 'image/*',
+        copyToCacheDirectory: true,
+        base64: true
+      });
+      if (pick.canceled || !pick.assets.length) return;
+
+      const asset = pick.assets[0];
+      if (asset.size && asset.size > 10 * 1024 * 1024) {
+        setOcrStatusMessage('Choose a report file up to 10 MiB.');
+        return;
+      }
+
+      setIsScanning(true);
+      setDraftError('');
+      setOcrStatusMessage(kind === 'pdf' ? 'Reading the PDF…' : 'Reading the image…');
+      const base64 = Platform.OS === 'web' ? asset.base64 : await new File(asset.uri).base64();
+      if (!base64) {
+        setOcrStatusMessage('Could not read this file. Choose it again or try another copy.');
+        return;
+      }
+
+      const filename = asset.name || (kind === 'pdf' ? 'report.pdf' : 'report-image');
+      const imageUri = kind === 'image' ? asset.uri : null;
+      setPreviewUri(imageUri);
+      const parsed = await apiService.scanReportFile(base64, filename);
+      handleOcrParsed(parsed, { fileBase64: base64, filename }, imageUri);
+    } catch {
+      setOcrStatusMessage('Could not open the selected file. Try again with a PDF, PNG, or JPG.');
+    } finally {
+      setIsScanning(false);
+    }
+  };
+
   const handleOcrParsed = (result: any, source?: ReportSourceInput, imageUri: string | null = null) => {
+    if (source?.fileBase64 && (result?.sourceAccepted || (result && !result.error && result.measurements))) {
+      setDuplicateFile(result.duplicates?.find((match: ReportDuplicate) => match.exact) ?? null);
+    }
     if (result && !result.error && result.measurements) {
       if (source) setReportSource(previous => ({
         ...previous, ...source, ...(result.sourceFilename && { filename: result.sourceFilename }),
@@ -299,12 +343,12 @@ export const AddReportScreen: React.FC<{ startWithInbox?: boolean }> = ({ startW
 
       const providerBadge =
         result.parsedBy === 'groq'
-          ? '⚡ Groq AI'
+          ? 'Groq AI'
           : result.parsedBy === 'gemini'
-          ? '✨ Gemini Flash'
+          ? 'Gemini Flash'
           : result.parsedBy === 'gemini_vision'
-          ? '👁️ Gemini Vision'
-          : '🔍 Regex Parser';
+          ? 'Gemini Vision'
+          : 'Regex Parser';
       setParsedProvider(providerBadge);
 
       setOcrStatusMessage(`Detected ${result.totalBiomarkersDetected} biomarkers via ${providerBadge}!`);
@@ -401,7 +445,7 @@ export const AddReportScreen: React.FC<{ startWithInbox?: boolean }> = ({ startW
             style={[styles.scanBanner, { backgroundColor: theme.container, borderColor: theme.border, borderWidth: 1 }]}
             onPress={() => setIsOcrModalVisible(true)}
           >
-            <Text style={{ fontSize: 28, marginRight: 12 }}>📷</Text>
+
             <View style={{ flex: 1 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                 <Text style={[styles.scanTitle, { color: theme.primaryDark }]}>Auto-Scan Report PDF or Photo</Text>
@@ -414,6 +458,23 @@ export const AddReportScreen: React.FC<{ startWithInbox?: boolean }> = ({ startW
               </Text>
             </View>
           </TouchableOpacity>
+        )}
+
+        {duplicateFile && (
+          <View style={[styles.card, { backgroundColor: theme.container, borderColor: theme.border }]}>
+            <Text accessibilityRole="alert" style={[styles.cardTitle, { color: theme.textPrimary }]}>
+              This file is already in this vault
+            </Text>
+            <Text style={{ color: theme.textSecondary, marginBottom: 8 }}>
+              The file matches a saved report, even if the filename is different.
+            </Text>
+            <TouchableOpacity accessibilityRole="button" onPress={() => {
+              selectReport(duplicateFile.id);
+              setScreen('report_detail');
+            }}>
+              <Text style={{ color: theme.primary, fontWeight: '700' }}>Open {duplicateFile.title}</Text>
+            </TouchableOpacity>
+          </View>
         )}
 
         {/* Basic Details Card */}
@@ -441,7 +502,7 @@ export const AddReportScreen: React.FC<{ startWithInbox?: boolean }> = ({ startW
           <Text style={[styles.label, { color: theme.textSecondary }]}>Collection Date</Text>
           <TouchableOpacity style={[styles.datePickerBtn, { borderColor: theme.border }]} onPress={openDateSelector}>
             <Text style={{ color: theme.textPrimary, fontSize: 14 }}>
-              📅 {new Date(collectionDateMs).toLocaleDateString()}
+              {new Date(collectionDateMs).toLocaleDateString()}
             </Text>
           </TouchableOpacity>
 
@@ -715,14 +776,14 @@ export const AddReportScreen: React.FC<{ startWithInbox?: boolean }> = ({ startW
         <View style={styles.modalOverlay}>
           <View style={[styles.modalCard, { backgroundColor: theme.card }]}>
             <View style={styles.modalHeader}>
-              <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>🔍 OCR & AI Report Scanner</Text>
+              <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>OCR & AI Report Scanner</Text>
               <TouchableOpacity onPress={() => setIsOcrModalVisible(false)}>
                 <Text style={{ fontSize: 18, color: theme.textSecondary }}>✕</Text>
               </TouchableOpacity>
             </View>
 
             <Text style={{ fontSize: 13, color: theme.textSecondary, marginBottom: 12 }}>
-              Capture a report photo, upload a PDF/image, paste raw text, or try a preset.
+              Upload a lab report, paste its text, or try a preset.
             </Text>
 
             <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
@@ -730,89 +791,74 @@ export const AddReportScreen: React.FC<{ startWithInbox?: boolean }> = ({ startW
                 style={[styles.presetBtn, { backgroundColor: '#EBF8FF', borderColor: '#3182CE' }]}
                 onPress={() => handleRunOcrScan('apollo_lipid_vitamin')}
               >
-                <Text style={{ fontSize: 12, color: '#2B6CB0', fontWeight: '700' }}>🧪 Apollo Preset</Text>
+                <Text style={{ fontSize: 12, color: '#2B6CB0', fontWeight: '700' }}>Apollo Preset</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.presetBtn, { backgroundColor: '#F0FFF4', borderColor: '#38A169' }]}
                 onPress={() => handleRunOcrScan('metropolis_metabolic')}
               >
-                <Text style={{ fontSize: 12, color: '#276749', fontWeight: '700' }}>📊 Metropolis Preset</Text>
+                <Text style={{ fontSize: 12, color: '#276749', fontWeight: '700' }}>Metropolis Preset</Text>
               </TouchableOpacity>
             </View>
 
-            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
+            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
               <TouchableOpacity
-                style={[styles.actionBtn, { backgroundColor: '#3182CE' }]}
-                onPress={async () => {
-                  try {
-                    const perm = await ImagePicker.requestCameraPermissionsAsync();
-                    if (!perm.granted) {
-                      Alert.alert('Permission needed', 'Camera permission is required to take a photo.');
-                      return;
-                    }
-                    const result = await ImagePicker.launchCameraAsync({ base64: true, quality: 0.7 });
-                    if (!result.canceled && result.assets && result.assets.length > 0) {
-                      const asset = result.assets[0];
-                      setPreviewUri(asset.uri || null);
-                      if (asset.base64) {
-                        setIsScanning(true);
-                        setOcrStatusMessage('Extracting text & parsing biomarkers...');
-                        const parsed = await apiService.scanReportFile(asset.base64, 'camera_photo.jpg');
-                        setIsScanning(false);
-                        handleOcrParsed(parsed, { fileBase64: asset.base64, filename: 'camera_photo.jpg' }, asset.uri);
-                      }
-                    }
-                  } catch (err) {
-                    console.warn('Camera error:', err);
-                    setIsScanning(false);
-                    Alert.alert('Camera Error', 'Unable to capture photo.');
-                  }
-                }}
+                accessibilityRole="button"
+                disabled={isScanning}
+                style={[styles.actionBtn, { backgroundColor: theme.primary }]}
+                onPress={() => handleUploadReport('image')}
               >
-                <Text style={{ color: '#FFF', fontWeight: '700' }}>📷 Take Photo</Text>
+                <Text style={styles.uploadButtonText}>Upload Image</Text>
               </TouchableOpacity>
-
               <TouchableOpacity
-                style={[styles.actionBtn, { backgroundColor: '#2B6CB0' }]}
-                onPress={async () => {
-                  try {
-                    const pick = await DocumentPicker.getDocumentAsync({
-                      type: ['application/pdf', 'image/*'],
-                      copyToCacheDirectory: true,
-                      base64: true
-                    });
-                    if (!pick.canceled && pick.assets && pick.assets.length > 0) {
-                      const asset = pick.assets[0];
-                      const uri = asset.uri;
-                      const isPdf = asset.mimeType === 'application/pdf' || (asset.name || '').toLowerCase().endsWith('.pdf');
-                      if (!isPdf && asset.name && asset.name.match(/\.(jpe?g|png|heic)$/i)) {
-                        setPreviewUri(uri);
-                      }
-                      if (asset.size && asset.size > 10 * 1024 * 1024) {
-                        Alert.alert('File Too Large', 'Choose a report file up to 10 MiB.');
+                accessibilityRole="button"
+                disabled={isScanning}
+                style={[styles.actionBtn, { backgroundColor: theme.primary }]}
+                onPress={() => handleUploadReport('pdf')}
+              >
+                <Text style={styles.uploadButtonText}>Upload PDF</Text>
+              </TouchableOpacity>
+            </View>
+            <Text style={{ color: theme.textSecondary, fontSize: 12, marginBottom: 12 }}>
+              Choose a PDF, PNG, or JPG up to 10 MiB.
+            </Text>
+
+            {Platform.OS !== 'web' && (
+              <View style={{ flexDirection: 'row', marginBottom: 12 }}>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  disabled={isScanning}
+                  style={[styles.actionBtn, { backgroundColor: theme.primary }]}
+                  onPress={async () => {
+                    try {
+                      const perm = await ImagePicker.requestCameraPermissionsAsync();
+                      if (!perm.granted) {
+                        Alert.alert('Permission needed', 'Camera permission is required to take a photo.');
                         return;
                       }
-                      const b64 = Platform.OS === 'web' ? asset.base64 : await new File(uri).base64();
-                      if (!b64) throw new Error('Unable to read report file.');
-                      setIsScanning(true);
-                      setOcrStatusMessage(isPdf ? 'Reading PDF & parsing biomarkers...' : 'Running OCR & AI parsing...');
-                      const parsed = await apiService.scanReportFile(
-                        b64,
-                        asset.name || (isPdf ? 'report.pdf' : 'upload_file.jpg')
-                      );
+                      const result = await ImagePicker.launchCameraAsync({ base64: true, quality: 0.7 });
+                      if (!result.canceled && result.assets && result.assets.length > 0) {
+                        const asset = result.assets[0];
+                        setPreviewUri(asset.uri || null);
+                        if (asset.base64) {
+                          setIsScanning(true);
+                          setOcrStatusMessage('Extracting text & parsing biomarkers...');
+                          const parsed = await apiService.scanReportFile(asset.base64, 'camera_photo.jpg');
+                          setIsScanning(false);
+                          handleOcrParsed(parsed, { fileBase64: asset.base64, filename: 'camera_photo.jpg' }, asset.uri);
+                        }
+                      }
+                    } catch (err) {
+                      console.warn('Camera error:', err);
                       setIsScanning(false);
-                      handleOcrParsed(parsed, { fileBase64: b64, filename: asset.name }, isPdf ? null : uri);
+                      Alert.alert('Camera Error', 'Unable to capture photo.');
                     }
-                  } catch (err) {
-                    console.warn('File read error:', err);
-                    setIsScanning(false);
-                    Alert.alert('File Error', 'Failed to read selected file.');
-                  }
-                }}
-              >
-                <Text style={{ color: '#FFF', fontWeight: '700' }}>📁 Upload PDF / Image</Text>
-              </TouchableOpacity>
-            </View>
+                  }}
+                >
+                  <Text style={{ color: '#FFF', fontWeight: '700' }}>Take Photo</Text>
+                </TouchableOpacity>
+              </View>
+            )}
 
             {previewUri && (
               <Image
@@ -845,7 +891,7 @@ export const AddReportScreen: React.FC<{ startWithInbox?: boolean }> = ({ startW
             )}
 
             {ocrStatusMessage && !isScanning && (
-              <Text style={{ fontSize: 12, fontWeight: '700', color: theme.primary, marginTop: 8, textAlign: 'center' }}>
+              <Text accessibilityLiveRegion="polite" style={{ fontSize: 12, fontWeight: '700', color: theme.primary, marginTop: 8, textAlign: 'center' }}>
                 {ocrStatusMessage}
               </Text>
             )}
@@ -897,7 +943,8 @@ const styles = StyleSheet.create({
   modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
   modalTitle: { fontSize: 15, fontWeight: '800' },
   presetBtn: { paddingHorizontal: 8, paddingVertical: 8, borderRadius: 8, borderWidth: 1, flex: 1, alignItems: 'center' },
-  actionBtn: { flex: 1, paddingVertical: 10, borderRadius: 8, alignItems: 'center' },
+  actionBtn: { flex: 1, minHeight: 44, paddingHorizontal: 8, paddingVertical: 10, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  uploadButtonText: { color: '#FFF', fontWeight: '700', textAlign: 'center' },
   ocrTextArea: { borderWidth: 1, borderRadius: 8, padding: 8, textAlignVertical: 'top', fontSize: 13, minHeight: 80 },
   scanningBox: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginTop: 10 },
   cancelModalBtn: { flex: 1, paddingVertical: 10, borderWidth: 1, borderRadius: 8, alignItems: 'center' },

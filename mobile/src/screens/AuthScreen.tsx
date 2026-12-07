@@ -1,6 +1,8 @@
+import { PrivacyPolicyLink } from '../components/PrivacyPolicyLink';
 import React, { useState, useEffect } from 'react';
 import {
   StyleSheet,
+  Image,
   Text,
   View,
   TextInput,
@@ -16,8 +18,6 @@ import { useAppTheme } from '../theme/useAppTheme';
 import { useGoogleAuth } from '../hooks/useGoogleAuth';
 import {
   auth,
-  GoogleAuthProvider,
-  getRedirectResult,
   sendSignInLinkToEmail,
   isSignInWithEmailLink,
   signInWithEmailLink
@@ -55,19 +55,18 @@ export const AuthScreen: React.FC = () => {
 
   const [isLoading, setIsLoading] = useState(false);
 
+  const [googleError, setGoogleError] = useState('');
   const { signInWithGoogle, isGoogleLoading, isGoogleReady } = useGoogleAuth(
     async (googleUser) => {
       const res = await loginGoogle(googleUser);
       if (!res.success) {
-        Alert.alert('Google Authentication Failed', res.message || 'Could not sign in with Google.');
+        setGoogleError(res.message || 'Could not sign in to MediVault. Check that the server is running and try again.');
       }
     },
-    (errMsg) => {
-      Alert.alert('Google Sign-In Error', errMsg);
-    }
+    setGoogleError
   );
 
-  // Handle Firebase Web Redirect Result and Email Link Sign-In completion
+  // Handle Firebase Web email link sign-in completion
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
     (async () => {
@@ -86,19 +85,8 @@ export const AuthScreen: React.FC = () => {
             return;
           }
         }
-
-        if (typeof getRedirectResult === 'function') {
-          const result: any = await getRedirectResult(auth);
-          if (result && result.user) {
-            const credential = GoogleAuthProvider.credentialFromResult(result);
-            await loginGoogle({
-              idToken: await result.user.getIdToken(),
-              googleAccessToken: credential?.accessToken || null
-            });
-          }
-        }
       } catch {
-        // Silent ignore when no redirect/email link result exists
+        // The email link can be retried from the email sign-in tab.
       }
     })();
   }, []);
@@ -287,11 +275,9 @@ export const AuthScreen: React.FC = () => {
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.logoContainer}>
-          <View style={[styles.shieldBadge, { backgroundColor: theme.primary }]}>
-            <Text style={styles.shieldSymbol}>🛡️</Text>
-          </View>
-          <Text style={[styles.appTitle, { color: theme.primaryDark }]}>MediVault</Text>
-          <Text style={[styles.appTagline, { color: theme.primary }]}>Your health reports, secured anytime.</Text>
+          <Image accessibilityLabel="MediVault" source={require('../../assets/medivault-logo.png')}
+            style={styles.brandImage} resizeMode="contain" />
+          <Text accessibilityRole="header" style={[styles.signInTitle, { color: theme.textPrimary }]}>Sign in to your vault</Text>
         </View>
 
         <View style={[styles.tabBar, { backgroundColor: theme.container, borderColor: theme.border, borderWidth: 1 }]}>
@@ -300,7 +286,7 @@ export const AuthScreen: React.FC = () => {
             onPress={() => setActiveTab('google')}
           >
             <Text style={[styles.tabText, activeTab === 'google' ? { color: '#FFF' } : { color: theme.textSecondary }]}>
-              Google Auth
+              Google
             </Text>
           </TouchableOpacity>
           <TouchableOpacity
@@ -308,7 +294,7 @@ export const AuthScreen: React.FC = () => {
             onPress={() => setActiveTab('email')}
           >
             <Text style={[styles.tabText, activeTab === 'email' ? { color: '#FFF' } : { color: theme.textSecondary }]}>
-              Email Auth
+              Email
             </Text>
           </TouchableOpacity>
         </View>
@@ -317,12 +303,16 @@ export const AuthScreen: React.FC = () => {
           <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border }]}>
             <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>Sign in with Google</Text>
             <Text style={{ color: theme.textSecondary, fontSize: 13, marginBottom: 20, lineHeight: 18 }}>
-              Use your Google account to sign in to MediVault and connect Google Drive.
+              Use your Google account to sign in to MediVault.
             </Text>
 
             <TouchableOpacity
               style={[styles.googleBtn, { backgroundColor: theme.primary, opacity: isGoogleReady ? 1 : 0.7 }]}
-              onPress={signInWithGoogle}
+              accessibilityRole="button"
+              onPress={() => {
+                setGoogleError('');
+                void signInWithGoogle();
+              }}
               disabled={busy}
             >
               {isGoogleLoading ? (
@@ -334,6 +324,9 @@ export const AuthScreen: React.FC = () => {
                 </View>
               )}
             </TouchableOpacity>
+            {!!googleError && (
+              <Text accessibilityRole="alert" style={{ color: theme.criticalRed, marginTop: 12 }}>{googleError}</Text>
+            )}
 
           </View>
         ) : (
@@ -590,9 +583,7 @@ export const AuthScreen: React.FC = () => {
           </View>
         )}
 
-        <Text style={[styles.footerText, { color: theme.textSecondary }]}>
-          MediVault Health Vault
-        </Text>
+        <PrivacyPolicyLink />
       </ScrollView>
     </View>
   );
@@ -602,10 +593,8 @@ const styles = StyleSheet.create({
   container: { flex: 1, width: '100%' },
   scrollContent: { flexGrow: 1, paddingHorizontal: 16, paddingVertical: 16, justifyContent: 'center', alignItems: 'stretch', width: '100%', maxWidth: 480, alignSelf: 'center' },
   logoContainer: { alignItems: 'center', marginBottom: 16 },
-  shieldBadge: { width: 56, height: 56, borderRadius: 12, justifyContent: 'center', alignItems: 'center', marginBottom: 8 },
-  shieldSymbol: { fontSize: 28 },
-  appTitle: { fontSize: 22, fontWeight: '800' },
-  appTagline: { fontSize: 12, fontWeight: '600', marginTop: 2 },
+  brandImage: { width: 184, height: 156, borderRadius: 12, backgroundColor: '#FFF' },
+  signInTitle: { fontSize: 22, fontWeight: '800', marginTop: 16, textAlign: 'center' },
   tabBar: { flexDirection: 'row', borderRadius: 10, padding: 3, width: '100%', marginBottom: 14 },
   tabButton: { flex: 1, paddingVertical: 8, borderRadius: 8, alignItems: 'center' },
   tabText: { fontWeight: '700', fontSize: 13 },

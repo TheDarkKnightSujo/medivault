@@ -85,11 +85,11 @@ function startReportIndexWorker() {
           await indexReport(job.vault_id, job.id, job.index_revision, provider);
         } catch (error) {
           // The claim expires so a failed or interrupted job can be retried.
-          console.warn('[RAG] Indexing report failed:', job.id, error.message);
+          console.warn('[RAG] Indexing report failed:');
         }
       }
     } catch (error) {
-      console.warn('[RAG] Could not poll pending reports:', error.message);
+      console.warn('[RAG] Could not poll pending reports:');
     } finally {
       if (!stopped) timer = setTimeout(run, 3000).unref();
     }

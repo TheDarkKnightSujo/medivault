@@ -139,10 +139,21 @@ release check. Deploy the updated API after migration 0006.
 
 - [ ] Create signed release builds for supported mobile targets and verify installation, upgrades, and authentication redirects. Verify the web build where supported.
 - [ ] Run end-to-end staging checks using the actual hosted PostgreSQL and pgvector database, Google sign-in, SMTP, Drive backup and restore, and AI providers. Keep live test data synthetic. Verify clinician acceptance and revocation on separate devices or browser profiles.
-- [ ] Build a fixed evaluation set of digital PDFs, image scans, poor scans, mixed units, duplicate uploads, known historical answers, questions with missing evidence, and cross-vault access attempts. Check measurement extraction, incorrect unit conversions, citation correctness, and the assistant's response when records cannot answer a question.
+- [x] Build a fixed evaluation set of digital PDFs, image scans, poor scans, mixed units, duplicate uploads, known historical answers, questions with missing evidence, and cross-vault access attempts. Check measurement extraction, incorrect unit conversions, citation correctness, and the assistant's response when records cannot answer a question.
 - [ ] Monitor failed imports, delayed indexing jobs, backup failures, and permissions errors. Keep operational logs free of uploaded documents, credentials, and clinical conversation content. Add alerts and runbooks for regressions and restore drills.
 - [ ] Release in stages. Land additive migrations and compatibility code first, backfill and verify scope mappings, then enable the new screens for an internal pilot. Keep feature flags available for backup, family access, and reminders until each path is stable.
-- [ ] Document rollback for each migration and feature. During rollback, stop affected writes or disable the feature first. Preserve current records and backups, and delay removal of compatibility fields until all supported clients are upgraded.
+- [x] Document rollback for each migration and feature. During rollback, stop affected writes or disable the feature first. Preserve current records and backups, and delay removal of compatibility fields until all supported clients are upgraded.
+
+The repository has release signing checks, a synthetic OCR and evidence suite,
+public privacy and deletion endpoints, a container recipe, aggregate operational
+metrics, and pilot pause switches. Follow the [Play release runbook](docs/PLAY_RELEASE.md).
+Local verification passed for a synthetic signed Android App Bundle targeting
+API 36, with PAGE_ALIGNMENT_16K and all 34 64-bit libraries ELF-aligned.
+The Android and web Expo exports, 22 server tests, 13 disposable pgvector
+integration tests, and six mobile tests passed.
+
+The hosted provider exercise, signed store install, deployed alerts, and owner
+approvals remain release gates.
 
 **Pilot gate.** Original uploads can be restored and opened. A reviewed result is consistent across reports, charts, PDF, and chat. Revoked access cannot return a report or a delayed chat answer. A signed mobile build passes the staging checklist. The release owner has completed a restore drill and can identify how to disable each new feature.
 

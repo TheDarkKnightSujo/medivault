@@ -4,10 +4,7 @@ import * as WebBrowser from 'expo-web-browser';
 import * as Google from 'expo-auth-session/providers/google';
 import {
   auth,
-  googleProvider,
   GoogleAuthProvider,
-  signInWithPopup,
-  signInWithRedirect,
   signInWithCredential
 } from '../config/firebase';
 
@@ -21,10 +18,16 @@ export interface GoogleAuthSuccess {
   googleAccessToken?: string | null;
 }
 
+export interface GoogleAuthOptions {
+  requestDrive?: boolean;
+}
+
+export async function disconnectGoogleIdentity() {}
+
 export function useGoogleAuth(
   onSuccess: (data: GoogleAuthSuccess) => Promise<void> | void,
   onError?: (message: string) => void,
-  options: { allowRedirect?: boolean } = {}
+  options: GoogleAuthOptions = {}
 ) {
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
 
@@ -38,7 +41,7 @@ export function useGoogleAuth(
     androidClientId: androidClientId || undefined,
     iosClientId: iosClientId || undefined,
     redirectUri: redirectUri || undefined,
-    scopes: ['openid', 'profile', 'email', DRIVE_SCOPE]
+    scopes: options.requestDrive ? ['openid', 'profile', 'email', DRIVE_SCOPE] : ['openid', 'profile', 'email']
   });
 
   useEffect(() => {
@@ -59,7 +62,7 @@ export function useGoogleAuth(
           await onSuccess({
             idToken: await user.getIdToken(),
             email: user.email || '',
-            googleAccessToken: accessToken
+            googleAccessToken: options.requestDrive ? accessToken : null
           });
         } catch (err: any) {
           onError?.(err?.message || 'Google authentication failed.');
@@ -73,39 +76,6 @@ export function useGoogleAuth(
   }, [response]);
 
   const signInWithGoogle = async () => {
-    if (Platform.OS === 'web') {
-      setIsGoogleLoading(true);
-      try {
-        googleProvider.addScope(DRIVE_SCOPE);
-        const result = await signInWithPopup(auth, googleProvider);
-        const credential = GoogleAuthProvider.credentialFromResult(result);
-        const accessToken = credential?.accessToken || null;
-        await onSuccess({
-          idToken: await result.user.getIdToken(),
-          email: result.user.email || '',
-          googleAccessToken: accessToken
-        });
-      } catch (err: any) {
-        if (err?.code === 'auth/popup-blocked') {
-          if (options.allowRedirect === false) {
-            onError?.('Allow pop-ups for MediVault and reconnect Google Drive.');
-            return;
-          }
-          try {
-            await signInWithRedirect(auth, googleProvider);
-            return;
-          } catch (redirErr: any) {
-            onError?.(redirErr?.message || 'Google redirect sign-in failed.');
-          }
-        } else {
-          onError?.(err?.message || 'Google Sign-In failed.');
-        }
-      } finally {
-        setIsGoogleLoading(false);
-      }
-      return;
-    }
-
     if (!request) {
       onError?.('Google OAuth client is not configured. Verify EXPO_PUBLIC_GOOGLE_* env vars.');
       return;
@@ -116,6 +86,6 @@ export function useGoogleAuth(
   return {
     signInWithGoogle,
     isGoogleLoading,
-    isGoogleReady: Platform.OS === 'web' || Boolean(request)
+    isGoogleReady: Boolean(request)
   };
 }

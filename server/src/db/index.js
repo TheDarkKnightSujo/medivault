@@ -19,7 +19,7 @@ const pool = connectionString && !isLocalhost
     });
 
 pool.on('error', (err) => {
-  console.error('Unexpected error on idle Neon DB client', err);
+  console.error('Unexpected error on idle database client', err.code || err.name);
 });
 
 async function transaction(work) {

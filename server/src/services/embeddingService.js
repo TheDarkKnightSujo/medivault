@@ -28,8 +28,7 @@ async function embedWithGemini(text) {
   });
 
   if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(`Gemini embedContent error (${response.status}): ${errorText}`);
+    throw new Error(`Gemini embedContent error (${response.status})`);
   }
 
   const data = await response.json();
@@ -65,8 +64,7 @@ async function embedWithOpenAI(text) {
   });
 
   if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(`OpenAI embeddings error (${response.status}): ${errorText}`);
+    throw new Error(`OpenAI embeddings error (${response.status})`);
   }
 
   const data = await response.json();

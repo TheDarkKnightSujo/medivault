@@ -70,6 +70,8 @@ test('clinician access enforces invitation ownership, report scope, chat consent
     const invitation = await request('/care/outgoing', patient, 'POST', { email: clinician.email.toUpperCase(), allowChat: false });
     assert.equal(invitation.status, 201);
     const id = invitation.data.id;
+    assert.equal((await request('/notifications', clinician)).data.clinicianInvitations, 1);
+    assert.equal((await request('/notifications', stranger)).data.clinicianInvitations, 0);
     const incoming = '/care/incoming/' + id;
     const outgoing = '/care/outgoing/' + id;
     assert.equal((await request('/care/outgoing', patient, 'POST', { email: clinician.email, allowChat: true })).status, 409);
@@ -78,6 +80,8 @@ test('clinician access enforces invitation ownership, report scope, chat consent
     assert.equal((await request(incoming + '/reports', clinician)).status, 404);
     assert.equal((await request(incoming, stranger, 'PUT', { accept: true })).status, 404);
     assert.equal((await request(incoming, clinician, 'PUT', { accept: true })).status, 200);
+    assert.equal((await request('/notifications', clinician)).data.clinicianInvitations, 0);
+    assert.ok((await request('/notifications', patient)).data.items.some(item => item.kind === 'clinician_accepted'));
 
     const shared = await request(incoming + '/reports', clinician);
     assert.equal(shared.status, 200);
@@ -108,6 +112,14 @@ test('clinician access enforces invitation ownership, report scope, chat consent
     const answer = await request(incoming + '/chat', clinician, 'POST', { query: 'What was HDL?' });
     assert.equal(answer.status, 200);
     assert.ok(answer.data.citations.some(citation => citation.reportId === report.id));
+    const notices = (await request('/notifications', clinician)).data.items;
+    const reply = notices.find(item => item.kind === 'clinician_chat_reply');
+    assert.equal(reply.unread, true);
+    assert.doesNotMatch(JSON.stringify(notices), /55 mg\/dL|OCR report context/);
+    await request('/notifications/read', stranger, 'POST', { id: reply.id });
+    assert.equal((await request('/notifications', clinician)).data.items.find(item => item.id === reply.id).unread, true);
+    await request('/notifications/read', clinician, 'POST', { id: reply.id });
+    assert.equal((await request('/notifications', clinician)).data.items.find(item => item.id === reply.id).unread, false);
     const prompt = providerPayload.messages[0].content;
     assert.match(prompt, /OCR report context/);
     assert.doesNotMatch(prompt, /PRIVATE PROFILE NOTE|OTHER PATIENT REPORT/);

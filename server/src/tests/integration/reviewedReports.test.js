@@ -1,5 +1,7 @@
 const assert = require('node:assert/strict');
 const { once } = require('node:events');
+const { readFileSync } = require('node:fs');
+const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { test } = require('node:test');
 
@@ -45,7 +47,7 @@ test('review draft resumes, detects duplicates, saves corrections, and serves th
     const outsider = await createUser();
     const requestId = randomUUID();
     const draftPath = '/report-drafts/' + requestId;
-    const source = { filename: 'panel.pdf', fileBase64: Buffer.from('%PDF-1.4 synthetic fixture').toString('base64'), text: 'Synthetic source' };
+    const source = { filename: 'panel.pdf', fileBase64: readFileSync(path.join(__dirname, '../fixtures/release/synthetic-panel.pdf')).toString('base64'), text: 'Synthetic source' };
     const oldDate = Date.UTC(2025, 0, 3);
     const report = {
       title: 'First lab panel', labName: 'Sample Lab', dateCollectedEpochMs: oldDate,
@@ -72,7 +74,20 @@ test('review draft resumes, detects duplicates, saves corrections, and serves th
     assert.equal(saved.body.report.rawMeasurements.glucose_fasting, 95.478);
     assert.ok(saved.body.report.measurements.some(item => item.reportedValue === '<5' && item.value === null));
 
-    const exact = await request(owner, '/reports', 'POST', { ...correction, requestId: randomUUID() });
+    const renamedUpload = { reportImageBase64: source.fileBase64, filename: 'renamed-panel.pdf' };
+    const scanned = await request(owner, '/reports/ocr-upload', 'POST', renamedUpload);
+    assert.equal(scanned.body.success, true);
+    assert.deepEqual(scanned.body.data.duplicates, [{
+      id: reportId, title: report.title, dateCollectedEpochMs: oldDate, exact: true
+    }]);
+    assert.equal((await request(owner, '/reports')).body.reports.length, 1);
+    const outsiderScan = await request(outsider, '/reports/ocr-upload', 'POST', renamedUpload);
+    assert.equal(outsiderScan.body.success, true);
+    assert.deepEqual(outsiderScan.body.data.duplicates, []);
+
+    const exact = await request(owner, '/reports', 'POST', {
+      ...correction, requestId: randomUUID(), source: { ...source, filename: renamedUpload.filename }
+    });
     assert.equal(exact.status, 409);
     assert.equal(exact.body.duplicates[0].exact, true);
     const likely = await request(owner, '/reports', 'POST', { ...correction, source: undefined, requestId: randomUUID() });
@@ -96,6 +111,22 @@ test('review draft resumes, detects duplicates, saves corrections, and serves th
     assert.equal(answer.status, 200, JSON.stringify(answer.body));
     assert.match(answer.body.answer, /\+4\.522 mg\/dL/);
     assert.deepEqual(answer.body.citations.map(citation => citation.reportId), [reportId, second.body.report.id]);
+
+    const earlierReading = { biomarkerId: 'glucose_fasting', reportedValue: '92', reportedUnit: 'mg/dL' };
+    const edited = await request(owner, '/reports/' + reportId, 'PUT', { measurementRecords: [earlierReading] });
+    assert.equal(edited.status, 200);
+    assert.equal((await request(owner, '/reports/' + reportId)).body.report.rawMeasurements.glucose_fasting, 92);
+    const reopenedOriginal = await request(owner, '/reports/' + reportId + '/source');
+    assert.equal(reopenedOriginal.status, 200);
+    assert.equal(reopenedOriginal.body.fileBase64, source.fileBase64);
+    const editedLater = await request(owner, '/reports/' + second.body.report.id, 'PUT', {
+      measurementRecords: [{ ...earlierReading, reportedValue: '102' }]
+    });
+    assert.equal(editedLater.status, 200);
+    const ordered = await request(owner, '/trends/glucose_fasting');
+    assert.deepEqual(ordered.body.trendPoints.map(({ dateEpochMs, value }) => [dateEpochMs, value]), [
+      [oldDate, 92], [newDate, 102]
+    ]);
 
     const expired = randomUUID();
     await request(owner, '/report-drafts/' + expired, 'PUT', { report });

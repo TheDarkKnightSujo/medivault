@@ -130,7 +130,7 @@ export function VaultAccessScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: theme.background }}>
       <View style={[styles.header, { borderColor: theme.border }]}>
-        <Button label="Back" onPress={() => setScreen('dashboard')} />
+        <Button label="Back to sharing" onPress={() => setScreen('sharing')} />
         <Text style={label}>Vaults and Family Access</Text>
       </View>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">

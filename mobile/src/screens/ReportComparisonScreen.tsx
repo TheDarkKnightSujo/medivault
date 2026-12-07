@@ -70,15 +70,25 @@ export function ReportComparisonScreen() {
     <ScrollView contentContainerStyle={styles.content}>
       <Pressable accessibilityRole="button" onPress={() => {
         if (startId) selectReport(startId);
-        setScreen(startId ? 'report_detail' : 'dashboard');
+        setScreen(startId ? 'report_detail' : 'reports');
       }}>
-        <Text style={[styles.label, { color: theme.primary }]}>← {startId ? 'Back to report' : 'Back to vault'}</Text>
+        <Text style={[styles.label, { color: theme.primary }]}>← {startId ? 'Back to report' : 'Reports'}</Text>
       </Pressable>
       <Text accessibilityRole="header" style={[styles.title, { color: theme.textPrimary }]}>Compare reports</Text>
       <Text style={{ color: theme.textSecondary }}>{vault?.name || 'Personal Vault'}</Text>
       {reports.length < 2 && <Text style={{ color: theme.textSecondary }}>Save two reports in this vault to compare them.</Text>}
       {reportChoice('first', firstId)}
       {reportChoice('second', secondId)}
+      {picking && <ReportPicker title={picking === 'first' ? 'First report' : 'Second report'}
+        reports={reports.filter(report => report.id !== (picking === 'first' ? secondId : firstId))}
+        selectedIds={(picking === 'first' ? firstId : secondId) ? [picking === 'first' ? firstId : secondId] : []} limit={1}
+        onClose={() => setPicking(null)} onConfirm={([id]) => {
+          if (picking === 'first') setFirstId(id);
+          else setSecondId(id);
+          setPicking(null);
+          setComparison(null);
+          setError('');
+        }} />}
       <Pressable accessibilityRole="button" disabled={busy || !firstId || !secondId}
         onPress={() => { void runComparison(); }}
         style={[styles.action, { backgroundColor: theme.primary, opacity: busy || !firstId || !secondId ? 0.5 : 1 }]}>
@@ -116,16 +126,6 @@ export function ReportComparisonScreen() {
           </View>
         ))}
       </>}
-      {picking && <ReportPicker title={picking === 'first' ? 'First report' : 'Second report'}
-        reports={reports.filter(report => report.id !== (picking === 'first' ? secondId : firstId))}
-        selectedIds={(picking === 'first' ? firstId : secondId) ? [picking === 'first' ? firstId : secondId] : []} limit={1}
-        onClose={() => setPicking(null)} onConfirm={([id]) => {
-          if (picking === 'first') setFirstId(id);
-          else setSecondId(id);
-          setPicking(null);
-          setComparison(null);
-          setError('');
-        }} />}
     </ScrollView>
   );
 }

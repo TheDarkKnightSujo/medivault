@@ -68,6 +68,15 @@ test('comparison and appointment packet apply vault scope, selection, and curren
       ])
     }, db, owner.id);
     const outside = await queries.createReport(family.id, { title: 'Outside date range', dateCollectedEpochMs: nextDay }, db, owner.id);
+    const noEvidenceResponse = await fetch(base.replace('/reports/', '/chat/ask'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + stranger.token },
+      body: JSON.stringify({ query: 'Do any of my reports discuss an MRI?' })
+    });
+    assert.equal(noEvidenceResponse.status, 200);
+    const noEvidence = await noEvidenceResponse.json();
+    assert.match(noEvidence.answer, /could not find report evidence/);
+    assert.deepEqual(noEvidence.citations, []);
     const other = await queries.createReport(stranger.id, { title: 'Private report', dateCollectedEpochMs: start });
     const pair = [a.id, b.id];
     const compare = await call(caregiver, 'compare', { reportIds: pair }, family.id);

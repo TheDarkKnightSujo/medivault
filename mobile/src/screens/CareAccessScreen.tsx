@@ -76,7 +76,8 @@ export function CareAccessScreen() {
   const reports = useMediVaultStore(state => state.reports);
   const vault = useCurrentVault();
   const canShare = !vault || vault.permissions.includes('share');
-  const [section, setSection] = useState<Section>(canShare ? 'outgoing' : 'incoming');
+  const requestedIncoming = useMediVaultStore(state => state.openIncomingCare);
+  const [section, setSection] = useState<Section>(requestedIncoming || !canShare ? 'incoming' : 'outgoing');
   const scroll = useRef<ScrollView>(null);
   const [editing, setEditing] = useState<ClinicianGrant>();
   const [scope, setScope] = useState<ClinicianScope['scope']>('all');
@@ -109,6 +110,8 @@ export function CareAccessScreen() {
   }, [refresh]);
 
   useEffect(() => { load(); }, [load]);
+  useEffect(() => { if (requestedIncoming) setSection('incoming'); }, [requestedIncoming]);
+  const pendingCount = grants.incoming.filter(grant => grant.status === 'pending').length;
 
   async function change(action: () => Promise<unknown>, success: string) {
     setBusy(true);
@@ -126,6 +129,7 @@ export function CareAccessScreen() {
 
   const closeSharedVault = useCallback((messageText = '') => {
     setOpened(undefined);
+    setSection('incoming');
     setMessage(messageText);
     if (messageText) load();
   }, [load]);
@@ -173,16 +177,21 @@ export function CareAccessScreen() {
   return (
     <View style={[styles.screen, { backgroundColor: theme.background }]}>
       <View style={[styles.header, { borderColor: theme.border }]}>
-        <Action label="Back" onPress={() => setScreen('dashboard')} />
+        <Action label="Back to sharing" onPress={() => setScreen('sharing')} />
         <Text style={[styles.heading, { color: theme.textPrimary }]}>Clinician Access</Text>
       </View>
       <ScrollView ref={scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Text style={{ color: theme.textSecondary }}>Current vault: {vault?.name || 'Personal Vault'}</Text>
         <View style={styles.actions}>
           {canShare && <Action label="Share My Vault" selected={section === 'outgoing'} onPress={() => setSection('outgoing')} />}
-          <Action label="Shared With Me" selected={section === 'incoming'} onPress={() => setSection('incoming')} />
+          <Action label={'Shared With Me' + (pendingCount ? ' (' + pendingCount + ' pending)' : '')}
+            selected={section === 'incoming'} onPress={() => { setSection('incoming'); void load(); }} />
           <Action label="Refresh" disabled={loading || busy} onPress={() => { setMessage(''); load(); }} />
         </View>
+
+        {section === 'outgoing' && pendingCount > 0 && (
+          <Action label="View incoming invitations" onPress={() => setSection('incoming')} />
+        )}
 
         {canShare && section === 'outgoing' && (
           <View style={[styles.card, { borderColor: theme.border, backgroundColor: theme.card }]}>
@@ -203,7 +212,8 @@ export function CareAccessScreen() {
               autoCorrect={false}
               maxLength={255}
             />
-            )}\n            <View style={styles.actions}>
+            )}
+            <View style={styles.actions}>
               <Action label="All Reports" selected={scope === 'all'} onPress={() => setScope('all')} />
               <Action label="Selected Reports" selected={scope === 'reports'} onPress={() => setScope('reports')} />
               <Action label="Date Range" selected={scope === 'dates'} onPress={() => setScope('dates')} />
@@ -381,9 +391,9 @@ function SharedVault({ grant, onBack }: { grant: ClinicianGrant; onBack: (messag
 
   return (
     <View style={[styles.screen, { backgroundColor: theme.background }]}>
-      <View style={[styles.header, { borderColor: theme.border }]}>
-        <Action label="Back" onPress={() => onBack()} />
-        <Text style={[styles.heading, styles.permissionText, { color: theme.textPrimary }]}>{patientLabel(grant)}</Text>
+      <View style={[styles.header, { borderColor: theme.border, flexDirection: 'column', alignItems: 'flex-start' }]}>
+        <Action label="Back to Clinician Access" onPress={() => onBack()} />
+        <Text style={[styles.heading, { color: theme.textPrimary }]}>{patientLabel(grant)}</Text>
       </View>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <View style={styles.actions}>
@@ -401,6 +411,7 @@ function SharedVault({ grant, onBack }: { grant: ClinicianGrant; onBack: (messag
           />
         ) : selectedReport ? (
           <View style={[styles.card, { borderColor: theme.border, backgroundColor: theme.card }]}>
+            <Action label="Back to shared reports" onPress={() => setSelectedReportId(undefined)} />
             <Text style={[styles.title, { color: theme.textPrimary }]}>{selectedReport.title}</Text>
             <Text style={{ color: theme.textSecondary }}>
               {selectedReport.labName} · {new Date(selectedReport.dateCollectedEpochMs).toLocaleDateString()}

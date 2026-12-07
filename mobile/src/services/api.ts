@@ -29,7 +29,7 @@ async function safeFetch(
   const cleanPath = endpointPath.startsWith('/') ? endpointPath : '/' + endpointPath;
   const isReportRoute = cleanPath === '/reports' || cleanPath.startsWith('/reports/');
   const isAuthRoute = cleanPath.startsWith('/auth/');
-  const isCareRoute = /^\/(account|care|report-drafts|reminders|vaults|chat|trends|drive)(?:\/|$)/.test(cleanPath);
+  const isCareRoute = /^\/(account|care|notifications|report-drafts|reminders|vaults|chat|trends|drive)(?:\/|$)/.test(cleanPath);
   const candidateList = (isAuthRoute || isReportRoute || isCareRoute) && CONFIGURED_API_URL ? [CONFIGURED_API_URL] : [
     cachedWorkingBaseUrl,
     ...CANDIDATE_BASE_URLS.filter((u, i, self) => self.indexOf(u) === i && u !== cachedWorkingBaseUrl)
@@ -344,7 +344,7 @@ export const apiService = {
         {
           method: 'POST',
           headers,
-          body: JSON.stringify({ googleAccessToken: googleAccessToken || undefined })
+          body: JSON.stringify({})
         },
         20000
       );
@@ -492,7 +492,7 @@ export const apiService = {
       );
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success) {
-        return { error: true, sourceAccepted: data.sourceAccepted, sourceFilename: data.sourceFilename, message: data.message || 'Unable to process file on server.' };
+        return { error: true, sourceAccepted: data.sourceAccepted, sourceFilename: data.sourceFilename, duplicates: data.duplicates, message: data.message || 'Unable to process file on server.' };
       }
       return data.data;
     } catch (err: any) {
@@ -584,6 +584,7 @@ export interface DriveBackup {
   name: string;
   modifiedTime: string;
   legacy: boolean;
+  requiresPassphrase: boolean;
 }
 
 export interface RestorePreview {
@@ -632,6 +633,17 @@ async function recoveryJson<T>(path: string, body?: object, driveToken?: string)
   return (await requestRecovery(path, body, driveToken)).json();
 }
 
+export interface NotificationInbox {
+  items: { id: string; kind: string; title: string; body: string; createdAt: string; unread: boolean }[];
+  clinicianInvitations: number;
+  familyInvitations: number;
+}
+
+export const notificationApi = {
+  list: () => recoveryJson<NotificationInbox>('/notifications'),
+  markRead: (id: string) => recoveryJson('/notifications/read', { id })
+};
+
 const archiveRoute = '/drive/archive';
 
 export const recoveryApi = {
@@ -639,15 +651,15 @@ export const recoveryApi = {
   resetPassword: (email: string, code: string, password: string) =>
     recoveryJson<{ message: string }>('/auth/password-reset/confirm', { email, code, password }),
   listBackups: (token: string) => recoveryJson<{ backups: DriveBackup[] }>(archiveRoute, undefined, token),
-  backup: (token: string, passphrase: string) =>
-    recoveryJson<{ reportCount: number }>(archiveRoute, { passphrase }, token),
+  backup: (token: string) =>
+    recoveryJson<{ reportCount: number }>(archiveRoute, {}, token),
   preview: (token: string, fileId: string, passphrase: string) =>
     recoveryJson<RestorePreview>(archiveRoute + '/preview', { fileId, passphrase }, token),
   restore: (token: string, fileId: string, passphrase: string, previewToken: string) =>
     recoveryJson<{ restoredCount: number; duplicates: number; conflicts: number }>(
       archiveRoute + '/restore', { fileId, passphrase, previewToken }, token),
   requestCode: (purpose: 'export' | 'delete') =>
-    recoveryJson('/account/reauth/request', { purpose }),
+    recoveryJson<{ deliveredVia?: 'smtp' | 'console' }>('/account/reauth/request', { purpose }),
   createExport: (code: string) => recoveryJson<{ ticket: string }>('/account/export', { code }),
   downloadExport: async (ticket: string) => (await requestRecovery('/account/export/download', { ticket })).arrayBuffer(),
   deletionImpact: () => recoveryJson<{ impact: DeletionImpact }>('/account/deletion-impact'),

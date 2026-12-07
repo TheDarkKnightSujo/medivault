@@ -29,7 +29,7 @@ async function extractPdfText(buffer) {
 let tesseractWorker = null;
 async function ensureTesseractWorker() {
   if (tesseractWorker) return tesseractWorker;
-  tesseractWorker = await createWorker('eng');
+  tesseractWorker = await createWorker('eng', 1, { langPath: require('node:path').join(__dirname, '..'), gzip: false, cacheMethod: 'none' });
   return tesseractWorker;
 }
 
@@ -50,7 +50,6 @@ const { careAccessRouter } = require('./routes/careAccess');
 const { remindersRouter } = require('./routes/reminders');
 const { reportDraftsRouter } = require('./routes/reportDrafts');
 const { ReportDuplicateError, matchReportDuplicates } = require('./services/reportDuplicates');
-const { createHash } = require('node:crypto');
 const dbQueries = require('./db/queries');
 const { BIOMARKER_DICTIONARY, evaluateBiomarker, normalizeBiomarkerId } = require('./services/biomarkerEvaluator');
 const { parseReportText } = require('./services/ocrReportParser');
@@ -66,8 +65,11 @@ const { askMedicalAssistant } = require('./services/ragChatService');
 const authService = require('./services/authService');
 const { hashPassword, verifyPassword, sendVerificationEmail } = authService;
 authService.validateProductionAuthConfig();
-const { ensureMediVaultFolder, upsertDriveJsonFile } = require('./services/googleDriveService');
+const { upsertDriveFile } = require('./services/googleDriveService');
+const { createReportPdf } = require('./services/reportPdf');
 const { passwordResetRouter, accountRecoveryRouter, vaultArchiveRouter } = require('./routes/recovery');
+const { notify, purgeNotifications } = require('./services/notifications');
+const { notificationsRouter } = require('./routes/notifications');
 const { purgeExpiredAccountRecovery } = require('./db/accountRecovery');
 
 const app = express();
@@ -180,7 +182,7 @@ async function verifyToken(req, res, next) {
           return res.status(401).json({ success: false, message: 'Session invalid or expired' });
         }
       } catch (err) {
-        console.warn('Session validation DB check failed:', err.message);
+        console.warn('Session validation DB check failed:');
         return res.status(401).json({ success: false, message: 'Session validation failed' });
       }
     } else {
@@ -210,16 +212,24 @@ function extractGoogleDriveToken(req) {
   return (req.body && req.body.googleAccessToken) || req.headers['x-google-access-token'] || null;
 }
 
+const { mountReleaseControls, pauseFeature } = require('./routes/releaseControls');
+mountReleaseControls(app, () => isDbAvailable);
+
 const authorizeVault = createVaultAuthorization(() => isDbAvailable);
 app.use('/api/auth/password-reset', passwordResetRouter(() => isDbAvailable));
+app.use('/api/notifications', verifyToken, notificationsRouter(() => isDbAvailable));
 app.use('/api/account', verifyToken, accountRecoveryRouter(() => isDbAvailable));
-app.use('/api/drive/archive', verifyToken, vaultArchiveRouter(() => isDbAvailable, authorizeVault));
-app.use('/api/vaults', verifyToken, vaultRouter(() => isDbAvailable, authorizeVault));
+app.use('/api/drive/archive', verifyToken, pauseFeature('backup'), vaultArchiveRouter(() => isDbAvailable, authorizeVault));
+app.use('/api/vaults', verifyToken, pauseFeature('family', req =>
+  req.method === 'POST' && (req.path === '/' || req.body?.role !== 'owner')
+), vaultRouter(() => isDbAvailable, authorizeVault));
 app.use('/api/care', verifyToken, (req, res, next) => {
   if (!isDbAvailable) return res.status(503).json({ success: false, message: 'Clinician sharing requires database storage.' });
   next();
 }, careAccessRouter(formatReportMeasurements, authorizeVault));
-app.use('/api/reminders', verifyToken, remindersRouter(() => isDbAvailable, authorizeVault));
+app.use('/api/reminders', verifyToken, pauseFeature('reminders', req =>
+  (req.method === 'POST' && req.path === '/') || (req.method === 'PUT' && req.body?.action === 'edit')
+), remindersRouter(() => isDbAvailable, authorizeVault));
 app.use('/api/report-drafts', verifyToken, authorizeVault('upload'), reportDraftsRouter(() => isDbAvailable));
 
 function personalDriveOnly(req, res, next) {
@@ -288,7 +298,7 @@ app.post('/api/auth/google-login', async (req, res) => {
     try {
       user = await dbQueries.findOrCreateVerifiedEmailUser({ email, name, photoUri });
     } catch (err) {
-      console.error('Error upserting Google user in DB:', err.message);
+      console.error('Error upserting Google user in DB:');
       return res.status(500).json({ success: false, message: 'Failed to authenticate Google user.' });
     }
   } else {
@@ -313,7 +323,7 @@ app.post('/api/auth/google-login', async (req, res) => {
   try {
     await persistSession(jti, user.id, expiresAt, token);
   } catch (err) {
-    console.warn('Failed to persist session:', err.message);
+    console.warn('Failed to persist session:');
     return res.status(503).json({ success: false, message: 'Unable to start a session. Try signing in again.' });
   }
 
@@ -363,7 +373,7 @@ app.post('/api/auth/email-signup', verifyCodeLimits, async (req, res) => {
       }
     }
   } catch (err) {
-    console.error('Error creating verified password account:', err.message);
+    console.error('Error creating verified password account:');
     return res.status(500).json({ success: false, message: 'Failed to create account.' });
   }
   if (!user) {
@@ -374,7 +384,7 @@ app.post('/api/auth/email-signup', verifyCodeLimits, async (req, res) => {
   try {
     await persistSession(jti, user.id, expiresAt, token);
   } catch (err) {
-    console.warn('Failed to persist session:', err.message);
+    console.warn('Failed to persist session:');
     return res.status(503).json({ success: false, message: 'Unable to start a session. Try signing in again.' });
   }
 
@@ -410,7 +420,7 @@ app.post('/api/auth/email-login', async (req, res) => {
       verifiedPasswordHash = dbUser.passwordHash;
       user = await dbQueries.updateUserProfile(dbUser.id, { isLoggedIn: true });
     } catch (err) {
-      console.error('Error verifying email login in DB:', err.message);
+      console.error('Error verifying email login in DB:');
       return res.status(500).json({ success: false, message: 'Authentication error.' });
     }
   } else {
@@ -435,7 +445,7 @@ app.post('/api/auth/email-login', async (req, res) => {
       await persistSession(jti, user.id, expiresAt, token);
     }
   } catch (err) {
-    console.warn('Failed to persist session:', err.message);
+    console.warn('Failed to persist session:');
     return res.status(503).json({ success: false, message: 'Unable to start a session. Try signing in again.' });
   }
 
@@ -476,7 +486,7 @@ app.post('/api/auth/send-email-verification', sendCodeLimits, async (req, res) =
     }
     return res.json(responsePayload);
   } catch (err) {
-    console.error('Failed to send verification email:', err.message);
+    console.error('Failed to send verification email:');
     return res.status(500).json({ success: false, message: 'Failed to dispatch verification email.' });
   }
 });
@@ -504,7 +514,7 @@ app.post('/api/auth/verify-email-code', verifyCodeLimits, async (req, res) => {
   try {
     isValid = await checkEmailVerificationCode(email, code);
   } catch (err) {
-    console.error('Email verification storage error:', err.message);
+    console.error('Email verification storage error:');
     return res.status(500).json({ success: false, message: 'Failed to verify email code.' });
   }
   if (isValid) {
@@ -528,7 +538,7 @@ app.post('/api/auth/passwordless-verify', verifyCodeLimits, async (req, res) => 
   try {
     isValid = await checkEmailVerificationCode(email, code);
   } catch (err) {
-    console.error('Email verification storage error:', err.message);
+    console.error('Email verification storage error:');
     return res.status(500).json({ success: false, message: 'Failed to verify email code.' });
   }
   if (!isValid) {
@@ -559,7 +569,7 @@ app.post('/api/auth/passwordless-verify', verifyCodeLimits, async (req, res) => 
       user = sanitizeUser(fbUser);
     }
   } catch (err) {
-    console.error('Passwordless account lookup failed:', err.message);
+    console.error('Passwordless account lookup failed:');
     return res.status(500).json({ success: false, message: 'Failed to sign in.' });
   }
 
@@ -567,7 +577,7 @@ app.post('/api/auth/passwordless-verify', verifyCodeLimits, async (req, res) => 
   try {
     await persistSession(jti, user.id, expiresAt, token);
   } catch (err) {
-    console.warn('Failed to persist session:', err.message);
+    console.warn('Failed to persist session:');
     return res.status(503).json({ success: false, message: 'Unable to start a session. Try signing in again.' });
   }
 
@@ -594,7 +604,7 @@ app.post('/api/auth/logout', verifyToken, async (req, res) => {
     }
     return res.json({ success: true, message: 'Logged out and session revoked' });
   } catch (err) {
-    console.warn('Failed to revoke session:', err.message);
+    console.warn('Failed to revoke session:');
     return res.status(500).json({ success: false, message: 'Failed to revoke session' });
   }
 });
@@ -616,7 +626,7 @@ app.post('/api/auth/revoke-all-sessions', verifyToken, async (req, res) => {
     }
     return res.json({ success: true, message: 'All sessions revoked for user' });
   } catch (err) {
-    console.warn('Failed to revoke sessions for user:', err.message);
+    console.warn('Failed to revoke sessions for user:');
     return res.status(500).json({ success: false, message: 'Failed to revoke sessions' });
   }
 });
@@ -630,7 +640,7 @@ app.get('/api/profile', verifyToken, async (req, res) => {
       if (user) return res.json({ success: true, profile: user });
       return res.status(404).json({ success: false, message: 'User profile not found' });
     } catch (err) {
-      console.warn('Error fetching profile from DB:', err.message);
+      console.warn('Error fetching profile from DB:');
       return res.status(500).json({ success: false, message: 'Failed to fetch profile' });
     }
   }
@@ -652,7 +662,7 @@ app.put('/api/profile', verifyToken, async (req, res) => {
       }
       return res.status(404).json({ success: false, message: 'User profile not found' });
     } catch (err) {
-      console.warn('Error updating profile in Neon DB:', err.message);
+      console.warn('Error updating profile in Neon DB:');
       return res.status(500).json({ success: false, message: 'Failed to update profile' });
     }
   }
@@ -678,6 +688,15 @@ function saveFallbackSource(report, source) {
   if (source.filename) report.sourceFilename = source.filename;
 }
 
+function getFallbackFileDuplicates(userId, file) {
+  if (!file) return [];
+  return fallbackReportsStore.filter(report =>
+    report.userId === userId && fallbackReportSources.get(report.id)?.file?.equals(file)
+  ).slice(0, 5).map(report => ({
+    id: report.id, title: report.title, dateCollectedEpochMs: report.dateCollectedEpochMs, exact: true
+  }));
+}
+
 function createFallbackReport(userId, reportData) {
   const { title, labName, dateCollectedEpochMs, notes, measurements, measurementRecords, source, requestId } = reportData;
   if (requestId) {
@@ -688,11 +707,7 @@ function createFallbackReport(userId, reportData) {
     const existing = fallbackReportsStore.filter(report => report.userId === userId).map(report => ({
       ...report, rawMeasurements: fallbackMeasurementsStore[report.id]
     }));
-    const fingerprint = source?.file ? createHash('sha256').update(source.file).digest('hex') : null;
-    const exact = existing.filter(report => {
-      const file = fallbackReportSources.get(report.id)?.file;
-      return fingerprint && file && createHash('sha256').update(file).digest('hex') === fingerprint;
-    });
+    const exact = getFallbackFileDuplicates(userId, source?.file);
     const matches = matchReportDuplicates(reportData, existing, exact.map(report => report.id));
     if (matches.length) throw new ReportDuplicateError(matches);
   }
@@ -803,6 +818,15 @@ app.post('/api/reports/ocr-upload', verifyToken, authorizeVault('upload'), async
     }
     extractedText = extractedText.replace(/\0/g, '').slice(0, MAX_TEXT_LENGTH);
 
+    const findDuplicates = async () => {
+      if (autoSave) return [];
+      if (!isDbAvailable) return getFallbackFileDuplicates(userId, file);
+      const access = await getVaultAccess(req.userId, userId);
+      return access?.permissions.includes('read') && access.permissions.includes('upload')
+        ? dbQueries.getReportFileDuplicates(userId, file)
+        : [];
+    };
+
     let parsed = null;
     // If text extraction was sparse/empty (e.g., scanned image-only PDF or photo), try Gemini Vision multimodal
     if ((!extractedText || extractedText.trim().length < 40) && process.env.GEMINI_API_KEY) {
@@ -810,7 +834,7 @@ app.post('/api/reports/ocr-upload', verifyToken, authorizeVault('upload'), async
       try {
         parsed = await parseMedicalDocumentWithVision(file.toString('base64'), mimeType, { isMale });
       } catch (visionErr) {
-        console.warn('Gemini Vision multimodal fallback failed:', visionErr.message);
+        console.warn('Gemini Vision multimodal fallback failed:');
       }
     }
 
@@ -820,6 +844,7 @@ app.post('/api/reports/ocr-upload', verifyToken, authorizeVault('upload'), async
           success: false,
           sourceAccepted: true,
           sourceFilename: source.filename,
+          duplicates: await findDuplicates(),
           message: 'No readable text was found. Enter measurements manually to save the original file.'
         });
       }
@@ -853,12 +878,13 @@ app.post('/api/reports/ocr-upload', verifyToken, authorizeVault('upload'), async
         ...parsed,
         extractedText,
         sourceFilename: source.filename,
+        duplicates: await findDuplicates(),
         savedReport
       }
     });
   } catch (err) {
-    console.error('Document ingestion error:', err && err.message ? err.message : err);
-    return res.status(500).json({ success: false, message: `Failed to process document: ${err.message}` });
+    console.error('Document ingestion error:', 'Provider or document processing failed.');
+    return res.status(500).json({ success: false, message: 'Could not process the document.' });
   }
 });
 
@@ -971,7 +997,7 @@ app.get('/api/reports/:id/source', verifyToken, authorizeVault('source', 'report
       fileBase64: source.file.toString('base64')
     });
   } catch (err) {
-    console.error('Could not read report source:', err.message);
+    console.error('Could not read report source:');
     return res.status(500).json({ success: false, message: 'Could not load original report file.' });
   }
 });
@@ -1010,7 +1036,7 @@ app.get('/api/reports', verifyToken, authorizeVault('read', 'report.read'), asyn
       if (user) isMale = user.isMale;
       reports = await dbQueries.getAllReports(userId);
     } catch (err) {
-      console.warn('Error fetching reports from Neon DB:', err.message);
+      console.warn('Error fetching reports from Neon DB:');
       return res.status(500).json({ success: false, message: 'Failed to fetch reports' });
     }
   } else {
@@ -1061,7 +1087,7 @@ app.post('/api/reports', verifyToken, authorizeVault('upload', 'report.create'),
     if (err instanceof ReportDuplicateError) {
       return res.status(409).json({ success: false, message: err.message, duplicates: err.matches });
     }
-    console.warn('Error creating report:', err.message);
+    console.warn('Error creating report:');
     return res.status(500).json({ success: false, message: 'Failed to create report' });
   }
 
@@ -1119,7 +1145,7 @@ app.put('/api/reports/:id', verifyToken, authorizeVault('edit', 'report.edit'), 
         }
       });
     } catch (err) {
-      console.warn('Error updating report in Neon DB:', err.message);
+      console.warn('Error updating report in Neon DB:');
       return res.status(500).json({ success: false, message: 'Failed to update report' });
     }
   }
@@ -1177,7 +1203,7 @@ app.delete('/api/reports/:id', verifyToken, authorizeVault('delete', 'report.del
       }
       return res.json({ success: true, message: 'Report deleted successfully from Neon DB.' });
     } catch (err) {
-      console.warn('Error deleting report from Neon DB:', err.message);
+      console.warn('Error deleting report from Neon DB:');
       return res.status(500).json({ success: false, message: 'Failed to delete report' });
     }
   }
@@ -1225,7 +1251,7 @@ app.get('/api/trends/:biomarkerId', verifyToken, authorizeVault('read', 'report.
       });
     return res.json({ success: true, biomarkerId: bioId, timeframe, trendPoints });
   } catch (err) {
-    console.warn('Error fetching trends:', err.message);
+    console.warn('Error fetching trends:');
     return res.status(500).json({ success: false, message: 'Failed to fetch trends' });
   }
 });
@@ -1264,24 +1290,15 @@ app.post('/api/reports/:id/save-to-drive', verifyToken, authorizeVault('export',
     return res.status(404).json({ success: false, message: 'Report not found.' });
   }
 
-  const drivePayload = {
-    action: 'SAVE_MEDICAL_REPORT',
-    report,
-    measurements: rawMeasurements,
-    measurementRecords: report.measurementRecords || [],
-    savedAt: new Date().toISOString(),
-    driveFolder: 'MediVault'
-  };
-
   try {
-    const folderId = await ensureMediVaultFolder(googleAccessToken);
+    const profile = await getVaultProfile(req);
+    const { measurements } = formatReportMeasurements(report.id, rawMeasurements, profile?.isMale ?? true, report.measurementRecords);
+    const pdf = await createReportPdf(report, measurements);
+    if (isDbAvailable && !(await getVaultAccess(req.userId, userId))?.permissions.includes('export')) {
+      return res.status(404).json({ success: false, message: 'Report not found.' });
+    }
     const safeTitle = (report.title || 'report').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 40);
-    const uploaded = await upsertDriveJsonFile(
-      googleAccessToken,
-      folderId,
-      `${safeTitle}_${report.id}.json`,
-      drivePayload
-    );
+    const uploaded = await upsertDriveFile(googleAccessToken, safeTitle + '_' + report.id + '.pdf', pdf, 'application/pdf');
 
     return res.json({
       success: true,
@@ -1292,11 +1309,17 @@ app.post('/api/reports/:id/save-to-drive', verifyToken, authorizeVault('export',
       lastDriveSyncEpochMs: syncTime
     });
   } catch (err) {
-    const statusCode = err.statusCode === 401 || err.statusCode === 403 ? 401 : 502;
-    return res.status(statusCode).json({
-      success: false,
-      requiresGoogleDriveAuth: statusCode === 401,
-      message: err.message
+    const reasons = err.reasons || [];
+    const needsDriveAuth = err.statusCode === 401 || reasons.some(reason =>
+      ['ACCESS_TOKEN_SCOPE_INSUFFICIENT', 'insufficientPermissions'].includes(reason));
+    const disabled = reasons.some(reason => ['accessNotConfigured', 'SERVICE_DISABLED', 'API_DISABLED'].includes(reason));
+    const message = needsDriveAuth ? 'Reconnect Google Drive to save this report.'
+      : disabled ? 'Enable the Google Drive API in the project used for MediVault sign-in.'
+      : reasons.includes('storageQuotaExceeded') ? 'Google Drive is out of storage.'
+      : err.statusCode === 403 ? 'Google Drive denied permission to write to the MediVault folder.'
+      : 'Could not save the report to Google Drive. Try again.';
+    return res.status(needsDriveAuth ? 424 : 502).json({
+      success: false, requiresGoogleDriveAuth: needsDriveAuth, message
     });
   }
 });
@@ -1314,10 +1337,11 @@ app.post('/api/chat/ask', verifyToken, authorizeVault('chat', 'report.chat'), as
     const result = await askMedicalAssistant(userId, query.trim(), history || [], { sharedReportsOnly: req.vault.kind === 'family' });
     const current = await getVaultAccess(req.userId, userId);
     if (!current?.permissions.includes('chat')) return res.status(404).json({ success: false, message: 'Vault or permission is unavailable.' });
+    await notify('chat_reply', { userId: req.userId });
     return res.json({ success: true, ...result });
   } catch (err) {
-    console.error('[RAG API] Error answering clinical chat query:', err.message);
-    return res.status(500).json({ success: false, message: `Failed to answer query: ${err.message}` });
+    console.error('[RAG API] Error answering clinical chat query:');
+    return res.status(500).json({ success: false, message: 'Could not answer the query.' });
   }
 });
 
@@ -1332,8 +1356,8 @@ app.post('/api/chat/sync-embeddings', verifyToken, authorizeVault('edit', 'repor
       stats: { totalReports }
     });
   } catch (err) {
-    console.error('[RAG API] Vector sync failed:', err.message);
-    return res.status(500).json({ success: false, message: `Sync failed: ${err.message}` });
+    console.error('[RAG API] Vector sync failed:');
+    return res.status(500).json({ success: false, message: 'Could not queue reports for indexing.' });
   }
 });
 
@@ -1361,6 +1385,19 @@ app.get('/api/chat/status', verifyToken, authorizeVault('chat'), async (req, res
   }
 });
 
+// Express's default error handler can print malformed request bodies in development.
+app.use((error, _req, res, next) => {
+  if (res.headersSent) return next(error);
+  if (error.type === 'entity.too.large') {
+    return res.status(413).json({ success: false, message: 'Request exceeds the upload limit.' });
+  }
+  if (error.type === 'entity.parse.failed') {
+    return res.status(400).json({ success: false, message: 'Request JSON is invalid.' });
+  }
+  console.error('[API] Unhandled request error');
+  return res.status(500).json({ success: false, message: 'Could not complete the request.' });
+});
+
 // Start DB Initialization & Server listening
 async function startServer() {
   isDbAvailable = false;
@@ -1377,7 +1414,7 @@ async function startServer() {
     console.log('MediVault Node.js Express API server listening on port ' + server.address().port);
   });
   if (isDbAvailable) {
-    const cleanup = () => Promise.allSettled([dbQueries.deleteExpiredDrafts(), purgeExpiredAccountRecovery()])
+    const cleanup = () => Promise.allSettled([dbQueries.deleteExpiredDrafts(), purgeExpiredAccountRecovery(), purgeNotifications()])
       .then(results => {
         for (const result of results) {
           if (result.status === 'rejected') console.warn('Could not remove expired records:', result.reason.code || result.reason.name);
@@ -1393,9 +1430,10 @@ async function startServer() {
 
 if (require.main === module) {
   startServer().catch(error => {
-    console.error('[MediVault]', error.message);
+    console.error('[MediVault] Startup failed. Check database migration readiness and deployment configuration.',
+      error.code || error.name);
     process.exit(1);
   });
 }
 
-module.exports = { app, startServer };
+module.exports = { app, startServer, extractPdfText };

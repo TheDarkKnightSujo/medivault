@@ -1,0 +1,18 @@
+groups:
+  - name: medivault-release
+    rules:
+      - alert: MediVaultMetricsUnavailable
+        expr: up{job="medivault"} == 0
+        for: 5m
+        annotations:
+          summary: "MediVault metrics are unavailable"
+      - alert: MediVaultReleaseOperationFailures
+        expr: sum by (operation) (increase(medivault_http_total{job="medivault",status_class="5xx"}[10m])) >= 5
+        for: 5m
+        annotations:
+          summary: "Repeated MediVault server errors for {{ $labels.operation }}"
+      - alert: MediVaultIndexLag
+        expr: max(medivault_oldest_pending_index_seconds{job="medivault"}) > 900
+        for: 10m
+        annotations:
+          summary: "MediVault has a report waiting for indexing for more than 15 minutes"

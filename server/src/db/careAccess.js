@@ -87,7 +87,7 @@ async function respondToInvite(id, clinicianId, accept) {
     `, [id, clinicianId, accept ? 'active' : 'declined']);
     if (!result.rows[0]) return null;
     await audit(result.rows[0].vault_id, clinicianId, accept ? 'clinician.accept' : 'clinician.decline', id, 'success', client);
-    return mapGrant(result.rows[0]);
+    return { ...mapGrant(result.rows[0]), invitedBy: result.rows[0].patient_id };
   });
 }
 
@@ -117,10 +117,10 @@ async function revoke(id, vaultId, actorId) {
   return db.transaction(async client => {
     const result = await client.query(`
       UPDATE clinician_grants SET status = 'revoked', updated_at = NOW(), revision = revision + 1
-      WHERE id = $1 AND vault_id = $2 AND status IN ('active', 'pending') RETURNING id
+      WHERE id = $1 AND vault_id = $2 AND status IN ('active', 'pending') RETURNING clinician_email
     `, [id, vaultId]);
     if (result.rowCount) await audit(vaultId, actorId, 'clinician.revoke', id, 'success', client);
-    return result.rowCount > 0;
+    return result.rows[0] || null;
   });
 }
 

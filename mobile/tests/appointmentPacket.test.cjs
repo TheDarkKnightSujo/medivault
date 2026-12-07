@@ -48,6 +48,11 @@ test('comparison aligns canonical biomarker IDs and shows deltas only for confir
   assert.equal(result.later.id, b.id);
   const rows = Object.fromEntries(result.rows.map(row => [row.id, row]));
   assert.equal(rows.glucose_fasting.change, '+4.919 mg/dL');
+  const glucose = (report, value) => ({
+    ...report,
+    measurements: [reading('glucose_fasting', { value, reportedValue: String(value), reportedUnit: 'mg/dL' })]
+  });
+  assert.equal(compareReports(glucose(b, 102), glucose(a, 92)).rows[0].change, '+10 mg/dL');
   assert.equal(rows.glucose_fasting.rangeChange, 'Reported lab ranges differ');
   assert.equal(rows.glucose_fasting.earlier.reportedUnit, 'mmol/L');
   assert.equal(rows.hdl.change, 'Missing from later report');

@@ -1,6 +1,8 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { once } = require('node:events');
+const { readFileSync } = require('node:fs');
+const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const jwt = require('jsonwebtoken');
 
@@ -10,6 +12,7 @@ process.env.GROQ_API_KEY = 'test-only';
 process.env.GEMINI_API_KEY = '';
 process.env.OPENAI_API_KEY = '';
 process.env.PORT = '0';
+process.env.MEDIVAULT_BACKUP_KEY = 'b3'.repeat(32);
 
 const db = require('../../db');
 const queries = require('../../db/queries');
@@ -17,11 +20,13 @@ const { createFamilyVault } = require('../../db/vaultAccess');
 const { runMigrations } = require('../../db/initDb');
 const auth = require('../../services/authService');
 const sent = new Map();
+let deliveryMode = 'smtp';
 auth.sendVerificationEmail = async (email, code, purpose) => {
+  if (deliveryMode === 'error') throw new Error('Synthetic mail outage');
   sent.set(email + ':' + purpose, code);
-  return { deliveredVia: 'smtp' };
+  return { deliveredVia: deliveryMode };
 };
-const { startServer } = require('../../server');
+const { startServer, extractPdfText } = require('../../server');
 const { indexReport } = require('../../services/ragIngestionService');
 const { parseReportSource } = require('../../services/reportSource');
 const { normalizeReviewedMeasurements } = require('../../services/measurementProvenance');
@@ -33,7 +38,8 @@ test('Phase 3 recovery API with a disposable database and synthetic services', {
   const uploadSessions = new Map();
   const passphrase = 'correct vault recovery sentence';
   const realFetch = global.fetch;
-  const original = Buffer.from('%PDF-1.7\nsynthetic report attachment');
+  let driveError;
+  const original = readFileSync(path.join(__dirname, '../fixtures/release/synthetic-panel.pdf'));
   const extractedText = 'Synthetic OCR marker is present.';
   const reading = normalizeReviewedMeasurements([
     { biomarkerId: 'glucose_fasting', reportedValue: '5.5', reportedUnit: 'mmol/L', referenceRangeText: '3.9–5.5' }
@@ -74,6 +80,7 @@ test('Phase 3 recovery API with a disposable database and synthetic services', {
   global.fetch = async (input, options) => {
     const url = new URL(input);
     assert.equal(url.hostname, 'www.googleapis.com');
+    if (driveError) return json({ error: { errors: [{ reason: driveError }] } }, { status: 403 });
     assert.equal(options.headers.Authorization, 'Bearer test-drive-only');
     if (url.pathname === '/drive/v3/files') {
       const query = url.searchParams.get('q') || '';
@@ -87,6 +94,15 @@ test('Phase 3 recovery API with a disposable database and synthetic services', {
         const id = url.searchParams.get('upload_id');
         const name = uploadSessions.get(id);
         assert.ok(name);
+        if (options.headers['Content-Type'] === 'application/pdf') {
+          assert.match(name, /\.pdf$/);
+          const pdf = Buffer.from(options.body);
+          assert.match(pdf.subarray(0, 8).toString(), /^%PDF-/);
+          const text = await extractPdfText(pdf);
+          assert.match(text, /Fasting Blood Sugar/i);
+          assert.ok(text.includes('5.5 mmol/L'));
+          return json({ id: 'readable-report' });
+        }
         const raw = Buffer.from(options.body).toString('utf8');
         assert.ok(!raw.includes(extractedText) && !raw.includes(passphrase) && !raw.includes(original.toString('base64')));
         files.set(id, { name, value: JSON.parse(raw) });
@@ -94,7 +110,9 @@ test('Phase 3 recovery API with a disposable database and synthetic services', {
       }
       const id = options.method === 'PATCH' ? url.pathname.split('/').at(-1) : randomUUID();
       assert.equal(url.searchParams.get('uploadType'), 'resumable');
-      uploadSessions.set(id, JSON.parse(options.body).name);
+      const metadata = JSON.parse(options.body);
+      assert.equal(metadata.mimeType, options.headers['X-Upload-Content-Type']);
+      uploadSessions.set(id, metadata.name);
       return new Response(null, {
         headers: { Location: 'https://www.googleapis.com/upload/drive/v3/files?upload_id=' + id }
       });
@@ -122,6 +140,24 @@ test('Phase 3 recovery API with a disposable database and synthetic services', {
       // A second report with identical content remains a separate stable record.
       await queries.createReport(owner.id, { title: 'One', labName: 'Synthetic lab',
         dateCollectedEpochMs: 1750000000000, measurementRecords: reading, source });
+      const readablePath = '/reports/' + a.id + '/save-to-drive';
+      driveError = 'insufficientPermissions';
+      const reconnect = await call(owner, readablePath, {}, owner.id, true);
+      assert.equal(reconnect.status, 424);
+      assert.equal(reconnect.body.requiresGoogleDriveAuth, true);
+      driveError = 'accessNotConfigured';
+      const blockedExport = await call(owner, readablePath, {}, owner.id, true);
+      assert.equal(blockedExport.status, 502);
+      assert.equal(blockedExport.body.requiresGoogleDriveAuth, false);
+      driveError = undefined;
+      const readableExport = await call(owner, readablePath, {}, owner.id, true);
+      assert.equal(readableExport.status, 200, JSON.stringify(readableExport.body));
+      assert.equal(readableExport.body.driveFileId, 'readable-report');
+      driveError = 'accessNotConfigured';
+      const disabled = await call(owner, '/drive/archive', {}, owner.id, true);
+      assert.equal(disabled.status, 502);
+      assert.match(disabled.body.message, /Drive API is disabled/);
+      driveError = undefined;
       const create = await call(owner, '/drive/archive', { passphrase }, owner.id, true);
       assert.equal(create.status, 200, JSON.stringify(create.body));
       assert.equal(create.body.reportCount, 3);
@@ -129,6 +165,21 @@ test('Phase 3 recovery API with a disposable database and synthetic services', {
       const envelope = files.get(fileId).value;
       const plaintext = await decryptArchive(envelope, passphrase);
       assert.equal(readArchive(plaintext).reports.find(report => report.id === a.id).source.sha256, sha256(original));
+      const managed = await call(owner, '/drive/archive', {}, owner.id, true);
+      assert.equal(managed.status, 200);
+      const managedId = managed.body.file.id;
+      assert.notEqual(managedId, fileId);
+      const list = (await call(owner, '/drive/archive', undefined, family.id, true)).body.backups;
+      assert.equal(list.find(item => item.id === managedId).requiresPassphrase, false);
+      assert.equal(list.find(item => item.id === fileId).requiresPassphrase, true);
+      const destination = await createFamilyVault(owner.id, 'Passphrase-free restore');
+      const managedPreview = await call(owner, '/drive/archive/preview', { fileId: managedId }, destination.id, true);
+      assert.equal(managedPreview.status, 200);
+      assert.equal((await call(other, '/drive/archive/preview', { fileId: managedId }, other.id, true)).status, 422);
+      const managedRestore = await call(owner, '/drive/archive/restore', { fileId: managedId, previewToken: managedPreview.body.previewToken }, destination.id, true);
+      assert.equal(managedRestore.body.restoredCount, 3);
+      const managedRepeat = await call(owner, '/drive/archive/preview', { fileId: managedId }, destination.id, true);
+      assert.equal(managedRepeat.body.toRestore, 0);
       const corruptManifest = structuredClone(plaintext);
       corruptManifest.reports[0].notes = 'tampered';
       assert.throws(() => readArchive(corruptManifest), /validation/);
@@ -167,6 +218,7 @@ test('Phase 3 recovery API with a disposable database and synthetic services', {
       assert.notEqual(mapping.id, a.id);
       const restoredOriginal = await queries.getReportOriginal(mapping.id, family.id);
       assert.deepEqual(restoredOriginal.file, original);
+      assert.match(await extractPdfText(restoredOriginal.file), /Glucose/i);
       assert.equal(restoredOriginal.filename, source.filename);
       const input = await queries.getReportIndexInput(mapping.id, family.id);
       assert.equal(input.text, extractedText);
@@ -221,10 +273,16 @@ test('Phase 3 recovery API with a disposable database and synthetic services', {
       await db.query('INSERT INTO report_drafts (id,user_id,vault_id,report_data) VALUES ($1,$2,$3,$4)',
         [draftId, owner.id, otherFamily.id, { title: 'My draft' }]);
       const exportCode = async actor => {
-        assert.equal((await call(actor, '/account/reauth/request', { purpose: 'export' })).status, 200);
+        const delivery = await call(actor, '/account/reauth/request', { purpose: 'export' });
+        assert.equal(delivery.status, 200);
+        assert.deepEqual(delivery.body, { success: true, deliveredVia: deliveryMode });
         return sent.get(actor.email + ':export');
       };
+      deliveryMode = 'error';
+      assert.equal((await call(owner, '/account/reauth/request', { purpose: 'export' })).status, 503);
+      deliveryMode = 'console';
       const exportOtp = await exportCode(owner);
+      deliveryMode = 'smtp';
       const ticketRequest = await call(owner, '/account/export', { code: exportOtp });
       assert.equal(ticketRequest.status, 200, JSON.stringify(ticketRequest.body));
       const ticket = ticketRequest.body.ticket;

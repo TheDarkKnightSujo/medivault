@@ -11,9 +11,13 @@ async function driveFetch(url, accessToken, options = {}) {
   };
   const res = await fetch(url, { signal: AbortSignal.timeout(90_000), redirect: 'error', ...options, headers });
   if (!res.ok) {
-    const errText = await res.text().catch(() => '');
-    const err = new Error(`Google Drive API error (${res.status}): ${errText || res.statusText}`);
+    const err = new Error(`Google Drive API error (${res.status})`);
     err.statusCode = res.status;
+    const payload = await res.json().catch(() => null);
+    err.reasons = [
+      ...(payload?.error?.errors || []).map(item => item.reason),
+      ...(payload?.error?.details || []).map(item => item.reason)
+    ];
     throw err;
   }
   return res;
@@ -50,53 +54,10 @@ async function findFileInFolder(accessToken, folderId, fileName) {
   return json.files && json.files.length > 0 ? json.files[0] : null;
 }
 
-function buildMultipartBody(metadata, jsonPayload, boundary) {
-  const metadataStr = JSON.stringify(metadata);
-  const contentStr = JSON.stringify(jsonPayload, null, 2);
-
-  return [
-    `--${boundary}`,
-    'Content-Type: application/json; charset=UTF-8',
-    '',
-    metadataStr,
-    `--${boundary}`,
-    'Content-Type: application/json; charset=UTF-8',
-    '',
-    contentStr,
-    `--${boundary}--`,
-    ''
-  ].join('\r\n');
-}
-
-/**
- * Create or update a JSON file inside the user's MediVault Google Drive folder.
- */
-async function upsertDriveJsonFile(accessToken, folderId, fileName, payloadObj) {
-  const existing = await findFileInFolder(accessToken, folderId, fileName);
-  const boundary = `medivault_${Date.now()}`;
-
-  if (existing) {
-    const body = buildMultipartBody({ name: fileName }, payloadObj, boundary);
-    const res = await driveFetch(`${DRIVE_UPLOAD_URL}/${existing.id}?uploadType=multipart&fields=id,name,modifiedTime`, accessToken, {
-      method: 'PATCH',
-      headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },
-      body
-    });
-    return res.json();
-  }
-
-  const body = buildMultipartBody({ name: fileName, parents: [folderId] }, payloadObj, boundary);
-  const res = await driveFetch(`${DRIVE_UPLOAD_URL}?uploadType=multipart&fields=id,name,modifiedTime`, accessToken, {
-    method: 'POST',
-    headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },
-    body
-  });
-  return res.json();
-}
-
 const LEGACY_NAME = 'medivault_backup.json';
-const archiveName = vaultId => 'medivault-archive-' + vaultId + '.json';
-const archiveFile = name => /^medivault-archive-[A-Za-z0-9_-]{1,64}\.json$/.test(name);
+const archiveName = (vaultId, managed) => 'medivault-archive-' + (managed ? 'managed-' : '') + vaultId + '.json';
+const archiveFile = name => /^medivault-archive-(?:managed-)?[A-Za-z0-9_-]{1,64}\.json$/.test(name);
+const managedArchiveFile = name => /^medivault-archive-managed-[A-Za-z0-9_-]{1,64}\.json$/.test(name);
 const validDriveId = id => typeof id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(id);
 
 async function listVaultBackups(token) {
@@ -109,7 +70,7 @@ async function listVaultBackups(token) {
     const page = await (await driveFetch(DRIVE_FILES_URL + '?' + query, token)).json();
     for (const file of page.files || []) {
       if (validDriveId(file.id) && (file.name === LEGACY_NAME || archiveFile(file.name))) {
-        backups.push({ id: file.id, name: file.name, modifiedTime: file.modifiedTime, legacy: file.name === LEGACY_NAME });
+        backups.push({ id: file.id, name: file.name, modifiedTime: file.modifiedTime, legacy: file.name === LEGACY_NAME, requiresPassphrase: archiveFile(file.name) && !managedArchiveFile(file.name) });
       }
     }
     if (!page.nextPageToken || backups.length >= 100) break;
@@ -118,26 +79,28 @@ async function listVaultBackups(token) {
   return backups.slice(0, 100);
 }
 
-async function uploadVaultBackup(token, vaultId, envelope) {
+async function uploadVaultBackup(token, vaultId, envelope, managed = false) {
+  return upsertDriveFile(token, archiveName(vaultId, managed), Buffer.from(JSON.stringify(envelope)), 'application/json');
+}
+
+async function upsertDriveFile(token, name, body, mimeType) {
   const folderId = await ensureMediVaultFolder(token);
-  const name = archiveName(vaultId);
   const existing = await findFileInFolder(token, folderId, name);
-  const body = Buffer.from(JSON.stringify(envelope));
   const init = await driveFetch(DRIVE_UPLOAD_URL + (existing ? '/' + encodeURIComponent(existing.id) : '') +
     '?uploadType=resumable&fields=id,name,modifiedTime', token, {
     method: existing ? 'PATCH' : 'POST',
     headers: {
       'Content-Type': 'application/json; charset=UTF-8',
-      'X-Upload-Content-Type': 'application/json', 'X-Upload-Content-Length': String(body.length)
+      'X-Upload-Content-Type': mimeType, 'X-Upload-Content-Length': String(body.length)
     },
-    body: JSON.stringify(existing ? { name } : { name, parents: [folderId] })
+    body: JSON.stringify(existing ? { name, mimeType } : { name, mimeType, parents: [folderId] })
   });
   const location = new URL(init.headers.get('location') || 'invalid', DRIVE_UPLOAD_URL);
   if (location.origin !== 'https://www.googleapis.com' || !location.searchParams.has('upload_id')) {
     throw new Error('Invalid Drive upload session');
   }
   const uploaded = await driveFetch(location, token, {
-    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body
+    method: 'PUT', headers: { 'Content-Type': mimeType }, body
   });
   return uploaded.json();
 }
@@ -169,12 +132,12 @@ async function loadVaultBackup(token, id, limit) {
     error.statusCode = 422;
     throw error;
   }
-  return { value, legacy: metadata.name === LEGACY_NAME };
+  return { value, legacy: metadata.name === LEGACY_NAME, managed: managedArchiveFile(metadata.name) };
 }
 
 module.exports = {
   ensureMediVaultFolder,
-  upsertDriveJsonFile,
+  upsertDriveFile,
   listVaultBackups,
   uploadVaultBackup,
   loadVaultBackup

@@ -3,7 +3,7 @@ const path = require('path');
 
 const config = getDefaultConfig(__dirname);
 
-// Route all Firebase imports to their single, canonical CommonJS / React Native builds
+// Use one Firebase build per platform
 // to avoid the dual-package hazard (ESM vs CJS having duplicate FirebaseApp instances).
 config.resolver.resolveRequest = (context, moduleName, platform) => {
   if (moduleName === '@firebase/app') {
@@ -25,10 +25,11 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
     };
   }
   if (moduleName === '@firebase/auth' || moduleName === 'firebase/auth') {
+    const authBuild = platform === 'web' ? 'browser-cjs' : 'rn';
     return {
       filePath: path.resolve(
         __dirname,
-        'node_modules/firebase/node_modules/@firebase/auth/dist/rn/index.js'
+        'node_modules/firebase/node_modules/@firebase/auth/dist', authBuild, 'index.js'
       ),
       type: 'sourceFile',
     };

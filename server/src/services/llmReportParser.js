@@ -131,8 +131,7 @@ async function parseWithGroq(rawText) {
       });
 
       if (!response.ok) {
-        const errorText = await response.text();
-        throw new Error(`Groq model ${model} error (${response.status}): ${errorText}`);
+        throw new Error(`Groq model ${model} error (${response.status})`);
       }
 
       const data = await response.json();
@@ -144,7 +143,7 @@ async function parseWithGroq(rawText) {
       return JSON.parse(cleanJsonString(rawContent));
     } catch (err) {
       lastError = err;
-      console.warn(`[llmReportParser] Groq model ${model} attempt failed:`, err.message);
+      console.warn(`[llmReportParser] Groq model ${model} attempt failed:`);
     }
   }
 
@@ -183,8 +182,7 @@ async function parseWithGemini(rawText) {
       });
 
       if (!response.ok) {
-        const errorText = await response.text();
-        throw new Error(`Gemini model ${model} error (${response.status}): ${errorText}`);
+        throw new Error(`Gemini model ${model} error (${response.status})`);
       }
 
       const data = await response.json();
@@ -196,7 +194,7 @@ async function parseWithGemini(rawText) {
       return JSON.parse(cleanJsonString(candidate));
     } catch (err) {
       lastError = err;
-      console.warn(`[llmReportParser] Gemini model ${model} attempt failed:`, err.message);
+      console.warn(`[llmReportParser] Gemini model ${model} attempt failed:`);
     }
   }
 
@@ -244,8 +242,7 @@ async function parseWithGeminiVision(base64Data, mimeType = 'image/jpeg') {
       });
 
       if (!response.ok) {
-        const errorText = await response.text();
-        throw new Error(`Gemini Vision ${model} error (${response.status}): ${errorText}`);
+        throw new Error(`Gemini Vision ${model} error (${response.status})`);
       }
 
       const data = await response.json();
@@ -257,7 +254,7 @@ async function parseWithGeminiVision(base64Data, mimeType = 'image/jpeg') {
       return JSON.parse(cleanJsonString(candidate));
     } catch (err) {
       lastError = err;
-      console.warn(`[llmReportParser] Gemini Vision ${model} failed:`, err.message);
+      console.warn(`[llmReportParser] Gemini Vision ${model} failed:`);
     }
   }
 
@@ -352,7 +349,7 @@ async function parseMedicalReport(rawText, options = {}) {
       console.log('[llmReportParser] Groq parsing succeeded!');
       return normalizeAndEnrich(groqResult, 'groq', isMale, rawText);
     } catch (groqErr) {
-      console.warn('[llmReportParser] Groq parsing failed:', groqErr.message);
+      console.warn('[llmReportParser] Groq parsing failed:');
     }
   }
 
@@ -363,7 +360,7 @@ async function parseMedicalReport(rawText, options = {}) {
       console.log('[llmReportParser] Gemini Flash parsing succeeded!');
       return normalizeAndEnrich(geminiResult, 'gemini', isMale, rawText);
     } catch (geminiErr) {
-      console.warn('[llmReportParser] Gemini Flash parsing failed:', geminiErr.message);
+      console.warn('[llmReportParser] Gemini Flash parsing failed:');
     }
   }
 

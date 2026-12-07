@@ -1,471 +1,163 @@
 import React, { useState } from 'react';
-import { StyleSheet, Text, View, ScrollView, TouchableOpacity, Alert, Modal, Image, Linking } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useCurrentVault, useMediVaultStore } from '../store/useMediVaultStore';
 import { useAppTheme } from '../theme/useAppTheme';
+import { describeMeasurement } from '../utils/measurementDisplay';
+import { collectionDate } from '../utils/reportComparison';
 
-export const DashboardScreen: React.FC = () => {
+const flaggedStatuses = new Set(['LOW', 'ELEVATED', 'CRITICAL_LOW', 'CRITICAL_HIGH']);
+
+export function DashboardScreen({ mode = 'overview' }: { mode?: 'overview' | 'reports' }) {
   const {
-    profile,
-    reports,
-    setScreen,
-    selectReport,
-    openReportComparison,
-    openReminders,
-    openAppointmentPacket,
-    setEditingReportId,
-    selectBiomarkerForTrend,
-    deleteReport,
-    logout,
-    setThemeMode
+    reports, setScreen, selectReport, openReportComparison, openAppointmentPacket,
+    setEditingReportId, selectBiomarkerForTrend, isLoadingBackend
   } = useMediVaultStore();
-  const { theme } = useAppTheme();
+  const { theme, isDark } = useAppTheme();
   const vault = useCurrentVault();
-  const personal = vault?.kind !== 'family';
+  const [search, setSearch] = useState('');
+  const sorted = [...reports].sort((a, b) => b.dateCollectedEpochMs - a.dateCollectedEpochMs);
+  const canUpload = !vault || vault.permissions.includes('upload');
   const canChat = !vault || vault.permissions.includes('chat');
   const canExport = !vault || vault.permissions.includes('export');
-  const canDelete = !vault || vault.permissions.includes('delete');
+  const overview = mode === 'overview';
+  const query = search.trim().toLowerCase();
+  const visibleReports = overview ? sorted.slice(0, 3) : sorted.filter(report =>
+    [report.title, report.labName, collectionDate(report)].some(value => (value || '').toLowerCase().includes(query)));
+  const latest = sorted[0];
+  const readings = latest?.measurements || [];
+  const flagged = readings.filter(reading => flaggedStatuses.has(reading.status));
+  const muted = { color: theme.textSecondary };
+  const title = { color: theme.textPrimary };
+  const panel = [styles.panel, { backgroundColor: theme.card, borderColor: theme.border }];
 
-  const [showProfileMenu, setShowProfileMenu] = useState(false);
+  function openReport(id: string) {
+    selectReport(id);
+    setScreen('report_detail');
+  }
 
-  const sortedReports = [...reports].sort((a, b) => b.dateCollectedEpochMs - a.dateCollectedEpochMs);
-
-  let optimalCount = 0;
-  let outOfRangeCount = 0;
-  let criticalCount = 0;
-  const attentionItems: Array<{
-    biomarkerName: string;
-    category: string;
-    value: number;
-    unit: string;
-    statusLabel: string;
-    biomarkerId: string;
-    refRangeMin?: number | null;
-    refRangeMax?: number | null;
-  }> = [];
-
-  reports.forEach((report) => {
-    report.measurements?.forEach((m) => {
-      if (m.status === 'OPTIMAL') {
-        optimalCount++;
-      } else if (m.value !== null && (m.status === 'ELEVATED' || m.status === 'LOW')) {
-        outOfRangeCount++;
-        attentionItems.push({
-          biomarkerId: m.biomarkerId,
-          biomarkerName: m.biomarkerName,
-          category: m.category,
-          value: m.value,
-          unit: m.unit,
-          statusLabel: m.statusLabel,
-          refRangeMin: m.referenceRangeMin,
-          refRangeMax: m.referenceRangeMax
-        });
-      } else if (m.value !== null && (m.status === 'CRITICAL_LOW' || m.status === 'CRITICAL_HIGH')) {
-        criticalCount++;
-        attentionItems.push({
-          biomarkerId: m.biomarkerId,
-          biomarkerName: m.biomarkerName,
-          category: m.category,
-          value: m.value,
-          unit: m.unit,
-          statusLabel: m.statusLabel,
-          refRangeMin: m.referenceRangeMin,
-          refRangeMax: m.referenceRangeMax
-        });
-      }
-    });
-  });
-
-  const handleTriggerSos = async () => {
-    const contact = (profile.emergencyContact || '').trim();
-    if (!contact) {
-      Alert.alert(
-        'Emergency Contact Not Set',
-        'Please set an emergency SOS phone number in your Health Profile first.',
-        [
-          { text: 'Cancel', style: 'cancel' },
-          { text: 'Open Profile', onPress: () => setScreen('profile') }
-        ]
-      );
-      return;
-    }
-
-    const telUrl = `tel:${contact.replace(/\s+/g, '')}`;
-    try {
-      const supported = await Linking.canOpenURL(telUrl);
-      if (supported) {
-        await Linking.openURL(telUrl);
-      } else {
-        Alert.alert('Emergency SOS', `Call emergency contact: ${contact}`);
-      }
-    } catch {
-      Alert.alert('Emergency SOS', `Unable to launch dialer. Emergency contact: ${contact}`);
-    }
-  };
+  function button(label: string, onPress: () => void, primary = false) {
+    return (
+      <Pressable accessibilityRole="button" onPress={onPress}
+        style={[styles.button, { backgroundColor: primary ? theme.primary : theme.card, borderColor: primary ? theme.primary : theme.border }]}>
+        <Text style={{ fontWeight: '700', color: primary ? (isDark ? theme.background : '#FFF') : theme.primary }}>{label}</Text>
+      </Pressable>
+    );
+  }
 
   return (
-    <View style={[styles.container, { backgroundColor: theme.background }]}>
-      <View style={[styles.topBar, { backgroundColor: theme.card, borderBottomColor: theme.border }]}>
-        <View>
-          <Text style={[styles.brandTitle, { color: theme.primaryDark }]}>MediVault</Text>
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+      <View style={styles.headingRow}>
+        <View style={styles.headingCopy}>
+          <Text accessibilityRole="header" style={[styles.title, title]}>{overview ? 'Overview' : 'Lab reports'}</Text>
+          <Text style={[styles.subtitle, muted]}>{overview
+            ? (latest ? 'Latest collection · ' + collectionDate(latest) : 'Track your lab results here.')
+            : sorted.length + (sorted.length === 1 ? ' saved report' : ' saved reports')}</Text>
         </View>
-
-        <View style={styles.headerActions}>
-          <TouchableOpacity style={styles.compactSosBtn} onPress={handleTriggerSos}>
-            <Text style={styles.compactSosText}>🚨 SOS</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity style={[styles.avatarBtn, { backgroundColor: theme.primary }]} onPress={() => setShowProfileMenu(true)}>
-            {profile.photoUri ? (
-              <Image source={{ uri: profile.photoUri }} style={styles.avatarImage} />
-            ) : (
-              <Text style={styles.avatarText}>{(profile.name || profile.email || 'U').charAt(0).toUpperCase()}</Text>
-            )}
-          </TouchableOpacity>
-
-          {canChat && <TouchableOpacity style={[styles.iconBtn, { backgroundColor: theme.container, marginRight: 6 }]} onPress={() => setScreen('chat')}>
-            <Text style={{ fontSize: 18 }}>💬</Text>
-          </TouchableOpacity>}
-
-          {canExport && <TouchableOpacity style={[styles.iconBtn, { backgroundColor: theme.container }]} onPress={() => openAppointmentPacket()} accessibilityRole="button" accessibilityLabel="Prepare appointment packet">
-            <Text style={{ fontSize: 18 }}>📄</Text>
-          </TouchableOpacity>}
-        </View>
+        {canUpload && button('Add report', () => {
+          setEditingReportId(null);
+          setScreen('add_report');
+        }, true)}
       </View>
 
-      <ScrollView contentContainerStyle={styles.scrollContent}>
-        {personal && <TouchableOpacity style={[styles.patientCard, { backgroundColor: theme.container, borderColor: theme.border }]} onPress={() => setScreen('profile')}>
-          <View style={[styles.patientAvatarBox, { backgroundColor: theme.primary }]}>
-            {profile.photoUri ? (
-              <Image source={{ uri: profile.photoUri }} style={styles.patientAvatarImg} />
-            ) : (
-              <Text style={{ fontSize: 22, color: '#FFF' }}>👤</Text>
-            )}
-          </View>
-          <View style={{ flex: 1, marginLeft: 14 }}>
-            <Text style={[styles.patientName, { color: theme.primaryDark }]}>{profile.name || 'User Profile'}</Text>
-            <Text style={[styles.patientSub, { color: theme.textSecondary }]}>
-              {profile.isMale ? 'Male' : 'Female'}, {profile.age ? `${profile.age} Yrs` : 'Age N/A'} • {profile.bloodGroup || 'Blood Group N/A'}
-            </Text>
-          </View>
-          <Text style={{ color: theme.primary, fontWeight: '700', fontSize: 13 }}>Edit ✏️</Text>
-        </TouchableOpacity>}
-
-        <View style={styles.summaryRow}>
-          <View style={[styles.statusBox, { backgroundColor: '#2E7D3215' }]}>
-            <Text style={[styles.statusCount, { color: theme.optimalGreen }]}>{optimalCount}</Text>
-            <Text style={[styles.statusLabel, { color: theme.textSecondary }]}>Optimal</Text>
-          </View>
-          <View style={[styles.statusBox, { backgroundColor: '#EF6C0015' }]}>
-            <Text style={[styles.statusCount, { color: theme.warningOrange }]}>{outOfRangeCount}</Text>
-            <Text style={[styles.statusLabel, { color: theme.textSecondary }]}>Out of Range</Text>
-          </View>
-          <View style={[styles.statusBox, { backgroundColor: '#D32F2F15' }]}>
-            <Text style={[styles.statusCount, { color: theme.criticalRed }]}>{criticalCount}</Text>
-            <Text style={[styles.statusLabel, { color: theme.textSecondary }]}>Critical</Text>
-          </View>
-        </View>
-
-        {canChat && <TouchableOpacity style={[styles.aiBannerCard, { backgroundColor: theme.card, borderColor: theme.border }]} onPress={() => setScreen('chat')}>
-          <View style={[styles.aiBannerIconBox, { backgroundColor: theme.primary + '18' }]}>
-            <Text style={{ fontSize: 24 }}>🤖</Text>
-          </View>
-          <View style={{ flex: 1, marginLeft: 12 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-              <Text style={[styles.aiBannerTitle, { color: theme.textPrimary }]}>Ask MediVault AI</Text>
-              <View style={styles.aiPillBadge}>
-                <Text style={styles.aiPillText}>RAG Engine</Text>
+      {overview ? <>
+        {!!latest && (
+          <View style={panel}>
+            <View style={styles.metrics}>
+              <View style={styles.metric}>
+                <Text style={[styles.metricValue, title]}>{readings.length}</Text>
+                <Text style={[styles.meta, muted]}>Readings</Text>
+              </View>
+              <View style={[styles.metric, styles.metricDivider, { borderColor: theme.border }]}>
+                <Text style={[styles.metricValue, { color: flagged.length ? theme.criticalRed : theme.textPrimary }]}>{flagged.length}</Text>
+                <Text style={[styles.meta, muted]}>Out of range</Text>
+              </View>
+              <View style={[styles.metric, styles.metricDivider, { borderColor: theme.border }]}>
+                <Text style={[styles.metricValue, title]}>{sorted.length}</Text>
+                <Text style={[styles.meta, muted]}>Reports</Text>
               </View>
             </View>
-            <Text style={{ fontSize: 12, color: theme.textSecondary, marginTop: 2 }}>
-              Ask about reports in this vault
-            </Text>
           </View>
-          <Text style={{ fontSize: 18, color: theme.primary, fontWeight: '800' }}>→</Text>
-        </TouchableOpacity>}
-
-        <View style={styles.sectionHeader}>
-          <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>Biomarkers Needing Attention</Text>
-          <TouchableOpacity onPress={() => setScreen('trends')}>
-            <Text style={{ color: theme.primary, fontWeight: '700' }}>View Trends 📈</Text>
-          </TouchableOpacity>
+        )}
+        <View style={styles.actions}>
+          {button('View trends', () => setScreen('trends'))}
+          {canChat && button('Ask MediVault', () => setScreen('chat'))}
         </View>
-
-        {attentionItems.length === 0 ? (
-          <View style={[styles.attentionCard, { backgroundColor: theme.card, borderColor: theme.border, paddingVertical: 18, justifyContent: 'center' }]}>
-            <Text style={{ color: theme.textSecondary, fontSize: 13, textAlign: 'center' }}>
-              {reports.length === 0
-                ? 'No lab reports saved yet. Tap "+ Add Report" below to get started!'
-                : 'No reviewed readings are flagged outside their lab range.'}
-            </Text>
-          </View>
-        ) : (
-          attentionItems.map((item, idx) => (
-            <TouchableOpacity
-              key={`${item.biomarkerId}_${idx}`}
-              style={[styles.attentionCard, { backgroundColor: theme.card, borderColor: theme.border }]}
-              onPress={() => { selectBiomarkerForTrend(item.biomarkerId); setScreen('trends'); }}
-            >
-              <View style={{ flex: 1 }}>
-                <Text style={{ fontSize: 11, color: theme.textSecondary }}>{item.category}</Text>
-                <Text style={[styles.biomarkerName, { color: theme.textPrimary }]}>{item.biomarkerName}</Text>
-                {item.refRangeMin !== undefined && item.refRangeMax !== undefined && item.refRangeMin !== null && (
-                  <Text style={{ fontSize: 12, color: theme.textSecondary, marginTop: 2 }}>
-                    Target: {item.refRangeMin} - {item.refRangeMax} {item.unit}
-                  </Text>
-                )}
-              </View>
-              <View style={{ alignItems: 'flex-end' }}>
-                <Text style={[styles.biomarkerValue, { color: theme.warningOrange }]}>
-                  {item.value} {item.unit}
-                </Text>
-                <View style={styles.warningBadge}>
-                  <Text style={{ color: theme.warningOrange, fontSize: 11, fontWeight: '700' }}>{item.statusLabel}</Text>
-                </View>
-              </View>
-            </TouchableOpacity>
-          ))
-        )}
-
-        <View style={styles.sectionHeader}>
-          <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>Saved Lab Reports ({sortedReports.length})</Text>
-          <TouchableOpacity
-            style={[styles.addReportBtn, { backgroundColor: theme.primary }]}
-            onPress={() => {
-              setEditingReportId(null);
-              setScreen('add_report');
-            }}
-          >
-            <Text style={styles.addReportBtnText}>+ Add Report</Text>
-          </TouchableOpacity>
-        </View>
-
-        <TouchableOpacity accessibilityRole="button" onPress={() => openReminders()}
-          style={[styles.reportItem, { backgroundColor: theme.card, borderColor: theme.border }]}>
-          <Text style={{ color: theme.primary, fontWeight: '700' }}>Follow-up reminders</Text>
-        </TouchableOpacity>
-
-        {sortedReports.length >= 2 && (
-          <TouchableOpacity accessibilityRole="button"
-            style={[styles.reportItem, { backgroundColor: theme.card, borderColor: theme.border }]}
-            onPress={() => openReportComparison()}>
-            <Text style={{ color: theme.primary, fontWeight: '700' }}>Compare reports</Text>
-          </TouchableOpacity>
-        )}
-
-        {sortedReports.length === 0 ? (
-          <View style={[styles.reportItem, { backgroundColor: theme.card, borderColor: theme.border, paddingVertical: 18, justifyContent: 'center' }]}>
-            <Text style={{ color: theme.textSecondary, fontSize: 13, textAlign: 'center' }}>
-              📋 No reports added yet. Tap "+ Add Report" to save your first blood test.
-            </Text>
-          </View>
-        ) : (
-          sortedReports.map((report) => (
-            <TouchableOpacity
-              key={report.id}
-              style={[styles.reportItem, { backgroundColor: theme.card, borderColor: theme.border }]}
-              onPress={() => {
-                selectReport(report.id);
-                setScreen('report_detail');
-              }}
-            >
-              <View style={[styles.reportIconBox, { backgroundColor: theme.container }]}>
-                <Text style={{ fontSize: 20 }}>📋</Text>
-              </View>
-              <View style={{ flex: 1, marginLeft: 12 }}>
-                <Text style={[styles.reportTitle, { color: theme.textPrimary }]}>{report.title}</Text>
-                <Text style={{ fontSize: 12, color: theme.textSecondary }}>
-                  {report.labName} • {new Date(report.dateCollectedEpochMs).toLocaleDateString()} • {report.measurements?.length || 0} tests
-                </Text>
-              </View>
-              {canDelete && <TouchableOpacity
-                onPress={() => {
-                  Alert.alert('Delete Report', `Delete "${report.title}"?`, [
-                    { text: 'Cancel', style: 'cancel' },
-                    { text: 'Delete', style: 'destructive', onPress: () => deleteReport(report.id) }
-                  ]);
-                }}
-                style={{ padding: 6 }}
-              >
-                <Text style={{ color: theme.criticalRed, fontSize: 16 }}>🗑️</Text>
-              </TouchableOpacity>}
-            </TouchableOpacity>
-          ))
-        )}
-
-        <View style={{ height: 40 }} />
-      </ScrollView>
-
-      <Modal visible={showProfileMenu} transparent animationType="fade">
-        <TouchableOpacity style={styles.modalOverlay} activeOpacity={1} onPress={() => setShowProfileMenu(false)}>
-          <View style={[styles.dropdownMenu, { backgroundColor: theme.card, borderColor: theme.border }]}>
-            <View style={styles.menuProfileHeader}>
-              <Text style={[styles.menuHeaderName, { color: theme.textPrimary }]}>{profile.name || 'MediVault User'}</Text>
-              <Text style={{ fontSize: 12, color: theme.textSecondary }}>{profile.email}</Text>
+        {!!flagged.length && (
+          <View>
+            <Text accessibilityRole="header" style={[styles.sectionTitle, title]}>Flagged in latest report</Text>
+            <View style={panel}>
+              {flagged.map((reading, index) => (
+                <Pressable accessibilityRole="button" key={reading.id} onPress={() => {
+                  selectBiomarkerForTrend(reading.biomarkerId);
+                  setScreen('trends');
+                }} style={[styles.row, { borderTopWidth: index ? 1 : 0, borderColor: theme.border }]}>
+                  <View style={styles.rowCopy}>
+                    <Text style={[styles.rowTitle, title]}>{reading.biomarkerName}</Text>
+                    <Text style={[styles.meta, muted]}>{reading.statusLabel}</Text>
+                  </View>
+                  <Text style={{ color: theme.criticalRed, fontWeight: '700' }}>{describeMeasurement(reading)}</Text>
+                </Pressable>
+              ))}
             </View>
-            <View style={[styles.menuDivider, { backgroundColor: theme.border }]} />
-
-            <TouchableOpacity style={styles.menuItem} onPress={() => { setShowProfileMenu(false); setScreen('profile'); }}>
-              <Text style={[styles.menuItemText, { color: theme.textPrimary }]}>✏️ Edit Health Profile</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity style={styles.menuItem} onPress={() => { setShowProfileMenu(false); setScreen('profile'); }}>
-              <Text style={[styles.menuItemText, { color: theme.textPrimary }]}>📧 Account: {profile.email || 'Not set'}</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity style={styles.menuItem} onPress={() => { setShowProfileMenu(false); setScreen('care_access'); }}>
-              <Text style={[styles.menuItemText, { color: theme.textPrimary }]}>Clinician Access</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity style={styles.menuItem} onPress={() => { setShowProfileMenu(false); setEditingReportId(null); setScreen('scan_review'); }}>
-              <Text style={[styles.menuItemText, { color: theme.textPrimary }]}>Scan Review Inbox</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity style={styles.menuItem} onPress={() => { setShowProfileMenu(false); handleTriggerSos(); }}>
-              <Text style={[styles.menuItemText, { color: theme.criticalRed }]}>
-                🚨 SOS: {profile.emergencyContact || 'Configure'}
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity style={styles.menuItem} onPress={() => { setShowProfileMenu(false); setScreen('recovery'); }}>
-              <Text style={[styles.menuItemText, { color: theme.textPrimary }]}>Backup and account</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.menuItem}
-              onPress={() => {
-                setThemeMode(profile.themeMode === 'LIGHT' ? 'DARK' : 'LIGHT');
-              }}
-            >
-              <Text style={[styles.menuItemText, { color: theme.textPrimary }]}>
-                🎨 Theme: {profile.themeMode === 'LIGHT' ? '☀️ Light' : profile.themeMode === 'DARK' ? '🌙 Dark' : '📱 System'}
-              </Text>
-            </TouchableOpacity>
-
-            <View style={[styles.menuDivider, { backgroundColor: theme.border }]} />
-
-            <TouchableOpacity style={styles.menuItem} onPress={() => { setShowProfileMenu(false); logout(); }}>
-              <Text style={[styles.menuItemText, { color: theme.criticalRed, fontWeight: '800' }]}>🚪 Log Out</Text>
-            </TouchableOpacity>
           </View>
-        </TouchableOpacity>
-      </Modal>
-    </View>
+        )}
+      </> : <>
+        <TextInput accessibilityLabel="Search lab reports" value={search} onChangeText={setSearch}
+          placeholder="Search by report, lab, or date" placeholderTextColor={theme.textSecondary}
+          style={[styles.search, { backgroundColor: theme.card, borderColor: theme.border, color: theme.textPrimary }]} />
+        <View style={styles.actions}>
+          {sorted.length > 1 && button('Compare', () => openReportComparison())}
+          {canExport && button('Appointment PDF', () => openAppointmentPacket())}
+          {canUpload && button('Review drafts', () => { setEditingReportId(null); setScreen('scan_review'); })}
+        </View>
+      </>}
+
+      <View>
+        {overview && <View style={styles.sectionBar}>
+          <Text accessibilityRole="header" style={[styles.sectionTitle, title]}>Recent reports</Text>
+          <Pressable accessibilityRole="button" onPress={() => setScreen('reports')} style={styles.link}>
+            <Text style={{ color: theme.primary, fontWeight: '700' }}>View all</Text>
+          </Pressable>
+        </View>}
+        <View style={panel}>
+          {!visibleReports.length && <Text style={[styles.empty, muted]}>{isLoadingBackend ? 'Loading reports…'
+            : query ? 'No matching reports.' : 'No lab reports yet.'}</Text>}
+          {visibleReports.map((report, index) => (
+            <Pressable accessibilityRole="button" key={report.id} onPress={() => openReport(report.id)}
+              style={[styles.row, { borderTopWidth: index ? 1 : 0, borderColor: theme.border }]}>
+              <View style={styles.rowCopy}>
+                <Text style={[styles.rowTitle, title]}>{report.title}</Text>
+                <Text style={[styles.meta, muted]}>{[report.labName, collectionDate(report)].filter(Boolean).join(' · ')}</Text>
+              </View>
+              <Text style={{ color: theme.primary, fontSize: 20 }} accessibilityElementsHidden>›</Text>
+            </Pressable>
+          ))}
+        </View>
+      </View>
+    </ScrollView>
   );
-};
+}
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
-  topBar: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: 12,
-    borderBottomWidth: 1
-  },
-  brandTitle: { fontSize: 18, fontWeight: '800' },
-  headerActions: { flexDirection: 'row', alignItems: 'center' },
-  compactSosBtn: {
-    backgroundColor: '#D32F2F',
-    paddingHorizontal: 8,
-    paddingVertical: 5,
-    borderRadius: 14,
-    marginRight: 8
-  },
-  compactSosText: { color: '#FFF', fontWeight: '800', fontSize: 11 },
-  avatarBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 8
-  },
-  avatarImage: { width: 34, height: 34, borderRadius: 17 },
-  avatarText: { color: '#FFF', fontWeight: '800', fontSize: 14 },
-  iconBtn: { padding: 6, borderRadius: 18 },
-  scrollContent: { padding: 16 },
-  patientCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 12,
-    borderRadius: 10,
-    marginBottom: 12,
-    borderWidth: 1
-  },
-  patientAvatarBox: {
-    width: 42,
-    height: 42,
-    borderRadius: 10,
-    justifyContent: 'center',
-    alignItems: 'center',
-    overflow: 'hidden'
-  },
-  patientAvatarImg: { width: 42, height: 42 },
-  patientName: { fontSize: 18, fontWeight: '800' },
-  patientSub: { fontSize: 12, marginTop: 2 },
-  summaryRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 16 },
-  statusBox: { flex: 1, marginHorizontal: 4, paddingVertical: 10, borderRadius: 8, alignItems: 'center' },
-  statusCount: { fontSize: 17, fontWeight: '800' },
-  statusLabel: { fontSize: 11, marginTop: 2 },
-  sectionHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 10,
-    marginTop: 8
-  },
-  sectionTitle: { fontSize: 15, fontWeight: '700' },
-  attentionCard: {
-    flexDirection: 'row',
-    paddingVertical: 12,
-    paddingHorizontal: 10,
-    borderRadius: 10,
-    borderWidth: 1,
-    marginBottom: 10,
-    alignItems: 'center'
-  },
-  biomarkerName: { fontSize: 14, fontWeight: '700', marginTop: 2 },
-  biomarkerValue: { fontSize: 14, fontWeight: '700' },
-  warningBadge: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, marginTop: 4 },
-  addReportBtn: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 12 },
-  addReportBtnText: { color: '#FFF', fontSize: 12, fontWeight: '700' },
-  reportItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 12,
-    paddingHorizontal: 10,
-    borderRadius: 10,
-    borderWidth: 1,
-    marginBottom: 8
-  },
-  reportIconBox: { width: 36, height: 36, borderRadius: 8, justifyContent: 'center', alignItems: 'center' },
-  reportTitle: { fontSize: 14, fontWeight: '700' },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.4)',
-    justifyContent: 'flex-start',
-    alignItems: 'flex-end',
-    paddingTop: 72,
-    paddingRight: 16
-  },
-  dropdownMenu: { width: 240, borderRadius: 12, borderWidth: 1, padding: 12 },
-  menuProfileHeader: { paddingBottom: 8 },
-  menuHeaderName: { fontSize: 15, fontWeight: '700' },
-  menuDivider: { height: 1, marginVertical: 8 },
-  menuItem: { paddingVertical: 8 },
-  menuItemText: { fontSize: 13, fontWeight: '600' },
-  aiBannerCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderRadius: 14,
-    borderWidth: 1,
-    padding: 12,
-    marginBottom: 12
-  },
-  aiBannerIconBox: { width: 44, height: 44, borderRadius: 12, justifyContent: 'center', alignItems: 'center' },
-  aiBannerTitle: { fontSize: 15, fontWeight: '800' },
-  aiPillBadge: { backgroundColor: '#6B46C1', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, marginLeft: 6 },
-  aiPillText: { color: '#FFF', fontSize: 10, fontWeight: '700' }
+  content: { width: '100%', maxWidth: 800, alignSelf: 'center', padding: 20, gap: 22 },
+  headingRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  headingCopy: { flexGrow: 1, flexShrink: 1 },
+  title: { fontSize: 31, fontWeight: '800', letterSpacing: -0.8 },
+  subtitle: { fontSize: 14, lineHeight: 20, marginTop: 4 },
+  panel: { borderWidth: 1, borderRadius: 14, overflow: 'hidden' },
+  metrics: { flexDirection: 'row', paddingVertical: 16 },
+  metric: { flex: 1, alignItems: 'center', paddingHorizontal: 5, gap: 4 },
+  metricDivider: { borderLeftWidth: 1 },
+  metricValue: { fontSize: 24, fontWeight: '700' },
+  meta: { fontSize: 13, lineHeight: 18 },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  button: { minHeight: 44, justifyContent: 'center', borderRadius: 9, borderWidth: 1, paddingHorizontal: 13, paddingVertical: 8 },
+  search: { minHeight: 46, borderRadius: 9, borderWidth: 1, paddingHorizontal: 12 },
+  sectionBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  sectionTitle: { fontSize: 17, fontWeight: '700', marginBottom: 8 },
+  link: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 6 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 61, padding: 13 },
+  rowCopy: { flex: 1, minWidth: 0, gap: 3 },
+  rowTitle: { fontSize: 15, fontWeight: '700' },
+  empty: { fontSize: 14, padding: 16 }
 });

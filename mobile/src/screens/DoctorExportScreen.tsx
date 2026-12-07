@@ -161,19 +161,33 @@ export function DoctorExportScreen() {
 
   const reportName = (id: string) => reports.find(report => report.id === id)?.title || 'Unavailable report';
 
+  const reportPicker = picker && <ReportPicker
+        title={picker === 'reports' ? 'Select reports for the packet' : picker === 'first' ? 'First report for comparison' : 'Second report for comparison'}
+        reports={picker === 'reports' ? reports : candidates.filter(report => report.id !== (picker === 'first' ? second : first))}
+        selectedIds={picker === 'reports' ? reportIds : [picker === 'first' ? first : second].filter(id => candidateIds.has(id))}
+        limit={picker === 'reports' ? 100 : 1}
+        onClose={() => setPicker(null)} onConfirm={ids => {
+          if (picker === 'reports') setReportIds(ids);
+          else if (picker === 'first') setFirst(ids[0]);
+          else setSecond(ids[0]);
+          setPicker(null);
+          setError('');
+        }} />;
+
   return (
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <Pressable accessibilityRole="button" disabled={busy} onPress={() => setScreen('dashboard')}>
-        <Text style={[styles.label, { color: theme.primary }]}>← Back to vault</Text>
+      <Pressable accessibilityRole="button" disabled={busy} onPress={() => setScreen('reports')}>
+        <Text style={[styles.label, { color: theme.primary }]}>← Reports</Text>
       </Pressable>
       <Text accessibilityRole="header" style={[styles.title, { color: theme.textPrimary }]}>Appointment packet</Text>
+      <Text style={detail}>Create a PDF for your appointment with selected lab reports, comparisons, and questions for your clinician.</Text>
       <Text style={detail}>{vault?.name || 'Personal Vault'}</Text>
       {canExport ? <>
         <View style={panel}>
           <Text accessibilityRole="header" style={heading}>Reports to include</Text>
           {option('Specific reports', selectionMode === 'reports', () => setSelectionMode('reports'), true)}
           {option('Collection date range', selectionMode === 'dates', () => setSelectionMode('dates'), true)}
-          {selectionMode === 'reports' ? button('Choose reports · ' + reportIds.length + ' selected', () => setPicker('reports')) : <>
+          {selectionMode === 'reports' ? button('Choose reports · ' + reportIds.length + ' selected', () => setPicker(picker === 'reports' ? null : 'reports')) : <>
             <Text style={detail}>Enter local dates as YYYY-MM-DD. End dates are inclusive. Leave either date blank for an open range.</Text>
             <TextInput accessibilityLabel="First collection date" style={field} placeholder="From YYYY-MM-DD"
               placeholderTextColor={theme.textSecondary} autoCapitalize="none" maxLength={10}
@@ -185,6 +199,7 @@ export function DoctorExportScreen() {
               : <Text style={detail}>{candidates.length} reports match the date range.</Text>}
           </>}
         </View>
+        {picker === 'reports' && reportPicker}
         <View style={panel}>
           <Text accessibilityRole="header" style={heading}>Comparisons</Text>
           {pairs.map(pair => (
@@ -199,10 +214,11 @@ export function DoctorExportScreen() {
               </Pressable>
             </View>
           ))}
-          {candidates.length < 2 ? <Text style={detail}>Select at least two reports to add a comparison.</Text> : pairs.length >= 10
+          {candidates.length < 2 ? <Text style={detail}>Choose at least two reports under Reports to include to add a comparison.</Text> : pairs.length >= 10
             ? <Text style={detail}>The packet can include up to 10 comparisons.</Text> : <>
               {button(candidateIds.has(first) ? 'First · ' + reportName(first) : 'Choose first report', () => setPicker('first'))}
               {button(candidateIds.has(second) ? 'Second · ' + reportName(second) : 'Choose second report', () => setPicker('second'))}
+              {(picker === 'first' || picker === 'second') && reportPicker}
               {button('Add comparison', choosePair, !busy && candidateIds.has(first) && candidateIds.has(second) && first !== second)}
             </>}
         </View>
@@ -228,18 +244,6 @@ export function DoctorExportScreen() {
           </> : <Text style={detail}>Add reports, questions, or profile information to prepare a packet.</Text>}
         </View>}
       </> : <Text style={detail}>Your role in this vault does not include packet export.</Text>}
-      {picker && <ReportPicker
-        title={picker === 'reports' ? 'Select reports for the packet' : picker === 'first' ? 'First report for comparison' : 'Second report for comparison'}
-        reports={picker === 'reports' ? reports : candidates.filter(report => report.id !== (picker === 'first' ? second : first))}
-        selectedIds={picker === 'reports' ? reportIds : [picker === 'first' ? first : second].filter(id => candidateIds.has(id))}
-        limit={picker === 'reports' ? 100 : 1}
-        onClose={() => setPicker(null)} onConfirm={ids => {
-          if (picker === 'reports') setReportIds(ids);
-          else if (picker === 'first') setFirst(ids[0]);
-          else setSecond(ids[0]);
-          setPicker(null);
-          setError('');
-        }} />}
     </ScrollView>
   );
 }

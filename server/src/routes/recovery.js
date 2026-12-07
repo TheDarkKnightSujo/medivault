@@ -44,7 +44,7 @@ function run(handler) {
 
 async function deliver(challenge, purpose) {
   try {
-    await sendVerificationEmail(challenge.email, challenge.code, purpose);
+    return await sendVerificationEmail(challenge.email, challenge.code, purpose);
   } catch (error) {
     await challenge.discard();
     throw error;
@@ -87,8 +87,14 @@ function accountRecoveryRouter(hasDatabase) {
     const challenge = await account.issueChallenge(req.userId, purpose, req.jti);
     if (!challenge) throw new RecoveryError(409, 'Sign in using a verified email to continue.');
     if (!challenge.code) throw new RecoveryError(429, 'A code was sent recently. Wait a minute before requesting another.');
-    await deliver(challenge, purpose);
-    return res.json({ success: true });
+    let delivery;
+    try {
+      delivery = await deliver(challenge, purpose);
+    } catch (error) {
+      console.warn('[Account verification delivery]', error.code || error.name);
+      throw new RecoveryError(503, 'Could not send the verification code. Try again or contact support if the problem continues.');
+    }
+    return res.json({ success: true, deliveredVia: delivery.deliveredVia });
   }));
   router.post('/export', confirmLimit, run(async (req, res) => {
     const ticket = await account.createExportTicket(req.userId, req.jti, req.body?.code);
@@ -128,11 +134,32 @@ function verifyPreview(req, digest) {
   throw new RecoveryError(409, 'The backup, destination, or preview changed. Preview the restore again.');
 }
 
+function managedBackupPassphrase(userId) {
+  const key = process.env.MEDIVAULT_BACKUP_KEY?.trim();
+  if (!key || !/^[a-f0-9]{64}$/i.test(key)) {
+    throw new RecoveryError(503, 'Encrypted backups are temporarily unavailable. The server backup key is not configured.');
+  }
+  return createHmac('sha256', Buffer.from(key, 'hex'))
+    .update(JSON.stringify(['medivault-drive-backup-v1', userId])).digest('hex');
+}
+
 async function driveRequest(action) {
   try {
     return await action();
   } catch (error) {
-    if ([401, 403].includes(error.statusCode)) throw new RecoveryError(424, 'Reconnect Google Drive and try again.');
+    const reasons = error.reasons || [];
+    if (reasons.some(reason => ['accessNotConfigured', 'SERVICE_DISABLED', 'API_DISABLED'].includes(reason))) {
+      throw new RecoveryError(502, 'Google Drive API is disabled for MediVault. Enable it in the Google Cloud project used for Google sign-in.');
+    }
+    if (reasons.includes('storageQuotaExceeded')) throw new RecoveryError(409, 'Google Drive is out of storage.');
+    if (error.statusCode === 429 || reasons.some(reason => ['rateLimitExceeded', 'userRateLimitExceeded'].includes(reason))) {
+      throw new RecoveryError(429, 'Google Drive is busy. Wait a moment and try again.');
+    }
+    if (error.statusCode === 401 || reasons.includes('ACCESS_TOKEN_SCOPE_INSUFFICIENT') ||
+      reasons.includes('insufficientPermissions')) {
+      throw new RecoveryError(424, 'Reconnect Google Drive and grant MediVault access when prompted.');
+    }
+    if (error.statusCode === 403) throw new RecoveryError(403, 'Google Drive denied access. Check that this account can use Drive and write to the MediVault folder.');
     if (error.statusCode === 404) throw new RecoveryError(404, 'This backup is unavailable in the connected Google Drive.');
     if (error.statusCode === 413 || error.statusCode === 422) throw new RecoveryError(error.statusCode, error.message);
     throw new RecoveryError(502, 'Google Drive could not complete the request. Try again.');
@@ -154,12 +181,13 @@ function vaultArchiveRouter(hasDatabase, authorizeVault) {
     return res.json({ success: true, backups });
   }));
   router.post('/', limiter(10), run(async (req, res) => {
-    const passphrase = validatePassphrase(req.body?.passphrase);
+    const managed = req.body?.passphrase === undefined;
+    const passphrase = managed ? managedBackupPassphrase(req.userId) : validatePassphrase(req.body.passphrase);
     const archive = await prepareBackup(req.vault.id, req.userId);
     readArchive(archive);
     const envelope = await encryptArchive(archive, passphrase);
     await ownedVault(db, req.vault.id, req.userId);
-    const file = await driveRequest(() => uploadVaultBackup(req.driveToken, req.vault.id, envelope));
+    const file = await driveRequest(() => uploadVaultBackup(req.driveToken, req.vault.id, envelope, managed));
     if (req.vault.kind === 'personal') {
       await db.query('UPDATE users SET last_drive_sync_epoch_ms = $1 WHERE id = $2', [Date.now(), req.userId])
         .catch(error => console.error('[Backup timestamp]', error.code || error.name));
@@ -178,7 +206,9 @@ function vaultArchiveRouter(hasDatabase, authorizeVault) {
     if (loaded.legacy && req.vault.kind !== 'personal') {
       throw new RecoveryError(422, 'Legacy personal backups can only be imported into a personal vault.');
     }
-    return readArchive(loaded.legacy ? loaded.value : await decryptArchive(loaded.value, req.body?.passphrase));
+    if (loaded.legacy) return readArchive(loaded.value);
+    const passphrase = loaded.managed ? managedBackupPassphrase(req.userId) : req.body?.passphrase;
+    return readArchive(await decryptArchive(loaded.value, passphrase));
   }
 
   router.post('/preview', run(async (req, res) => {

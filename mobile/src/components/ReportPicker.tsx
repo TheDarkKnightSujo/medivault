@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
-import { FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useAppTheme } from '../theme/useAppTheme';
 import type { ReportLabel } from '../types';
 import { collectionDate } from '../utils/reportComparison';
@@ -20,17 +19,16 @@ export function ReportPicker({ title, reports, selectedIds, limit, onConfirm, on
   const [selected, setSelected] = useState(selectedIds);
   const search = query.trim().toLowerCase();
   const data = reports.filter(report => [report.title, report.labName, collectionDate(report)]
-    .some(value => value.toLowerCase().includes(search)));
+    .some(value => (value || '').toLowerCase().includes(search)));
 
   function toggle(id: string) {
-    if (limit === 1) return setSelected([id]);
+    if (limit === 1) return onConfirm([id]);
     setSelected(current => current.includes(id) ? current.filter(value => value !== id) :
       current.length < limit ? [...current, id] : current);
   }
 
   return (
-    <Modal visible animationType="slide" onRequestClose={onClose}>
-      <SafeAreaView style={[styles.frame, { backgroundColor: theme.background }]}>
+    <View style={[styles.frame, { backgroundColor: theme.background, borderColor: theme.border }]}>
         <View style={styles.header}>
           <Pressable accessibilityRole="button" onPress={onClose} hitSlop={10}>
             <Text style={{ color: theme.primary, fontWeight: '700' }}>Cancel</Text>
@@ -40,14 +38,15 @@ export function ReportPicker({ title, reports, selectedIds, limit, onConfirm, on
         <TextInput accessibilityLabel="Search reports" placeholder="Search by report, lab, or date"
           placeholderTextColor={theme.textSecondary} value={query} onChangeText={setQuery}
           style={[styles.search, { color: theme.textPrimary, backgroundColor: theme.card, borderColor: theme.border }]} />
-        <FlatList keyboardShouldPersistTaps="handled" data={data} keyExtractor={report => report.id}
-          contentContainerStyle={styles.list} extraData={selected}
-          ListEmptyComponent={<Text style={{ color: theme.textSecondary }}>No reports match.</Text>}
-          renderItem={({ item }) => {
+        <View style={styles.list}>
+          {!data.length && <Text style={{ color: theme.textSecondary }}>
+            {reports.length ? 'No reports match.' : 'No other saved reports are available in this vault.'}
+          </Text>}
+          {data.map(item => {
             const checked = selected.includes(item.id);
             const disabled = limit > 1 && selected.length >= limit && !checked;
             return (
-              <Pressable accessibilityRole={limit === 1 ? 'radio' : 'checkbox'} accessibilityState={{ checked, disabled }}
+              <Pressable key={item.id} accessibilityRole={limit === 1 ? 'radio' : 'checkbox'} accessibilityState={{ checked, disabled }}
                 onPress={() => toggle(item.id)} disabled={disabled}
                 style={[styles.row, { borderColor: checked ? theme.primary : theme.border,
                   backgroundColor: checked ? theme.container : theme.card, opacity: disabled ? 0.55 : 1 }]}>
@@ -58,19 +57,18 @@ export function ReportPicker({ title, reports, selectedIds, limit, onConfirm, on
                 <Text style={{ color: theme.primary, fontWeight: '700' }}>{checked ? 'Selected' : 'Select'}</Text>
               </Pressable>
             );
-          }} />
-        <Pressable accessibilityRole="button" disabled={limit === 1 && selected.length === 0}
-          style={[styles.done, { backgroundColor: theme.primary, opacity: limit === 1 && selected.length === 0 ? 0.5 : 1 }]}
-          onPress={() => onConfirm(selected)}>
-          <Text style={styles.doneText}>{limit === 1 ? 'Use report' : 'Use ' + selected.length + ' selected reports'}</Text>
-        </Pressable>
-      </SafeAreaView>
-    </Modal>
+          })}
+        </View>
+        {limit > 1 && <Pressable accessibilityRole="button"
+          style={[styles.done, { backgroundColor: theme.primary }]} onPress={() => onConfirm(selected)}>
+          <Text style={styles.doneText}>Use {selected.length} selected reports</Text>
+        </Pressable>}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  frame: { flex: 1, padding: 16 },
+  frame: { borderWidth: 1, borderRadius: 10, padding: 16 },
   header: { gap: 12, marginBottom: 12 },
   title: { fontSize: 22, fontWeight: '800' },
   search: { borderWidth: 1, borderRadius: 8, minHeight: 44, padding: 10, marginBottom: 12 },

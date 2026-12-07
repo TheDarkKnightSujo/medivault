@@ -191,20 +191,19 @@ clinician grants to their owners' personal vaults and preserves report IDs.
 Open **Backup and account** from the dashboard menu or profile. The current
 vault is the backup and restore destination. Its owner can connect Google Drive
 and save an encrypted backup. On a new device, sign in to MediVault, select a
-vault you own, connect the original Google Drive account, choose **Find backups
-to restore**, and enter the original recovery passphrase. Review the source,
+vault you own, connect the original Google Drive account, and choose **Find backups
+to restore**. Use the same MediVault account that created the backup. Review the source,
 destination, archive version, and report counts before confirming. Exact repeats
 and conflicting versions of existing records are skipped. Restored reports keep
 stable archive identifiers and get fresh internal IDs so expired report links
 and old selected-report grants cannot reach recovered records. The index worker
 rebuilds chat search from saved measurements, notes, and OCR text.
 
-Choose and keep a recovery passphrase of at least 12 characters. MediVault derives
-an AES-256-GCM key with scrypt and a fresh salt on its API, using a fresh nonce for
-each upload. The passphrase and derived key are processed in memory and are never
-saved by MediVault. Drive receives ciphertext and cryptographic parameters.
-MediVault cannot unlock an archive without its recovery passphrase. Saving a new
-backup replaces that vault's encrypted Drive file. Any older versions, trash, or
+MediVault encrypts new backups using an account-specific key derived from a stable
+server secret. Google Drive receives ciphertext. Set MEDIVAULT_BACKUP_KEY to a
+random 32-byte hex secret and preserve it across deploys. Backups made with an
+original passphrase still require it to restore. Saving a new backup replaces the
+current server-key backup for that vault. Passphrase-protected backups are kept separately. Any older versions, trash, or
 copies in Drive follow the user's Google Drive settings. Backups store manifests,
 checksums, reports, reviewed readings, originals, and extracted text. Account
 credentials, sharing, sessions, drafts, and vector indexes are excluded. Current
@@ -216,9 +215,12 @@ The previous `medivault_backup.json` remains importable from Google Drive into
 a personal vault through the same preview flow. It contains the structured
 reports and readings captured by the older app. Legacy vault backups and
 single-report JSON exports in Drive are readable files. The earlier full-vault
-sync and direct restore endpoints have been retired.
+sync and direct restore endpoints have been retired. New readable report exports
+use **Save PDF to Drive** from Report Details and are saved in the MediVault folder.
 
-**Export account data** emails a code that expires in 10 minutes. The confirmed
+**Export account data** requires a verification code that expires in 10 minutes.
+The API sends it via SMTP when configured. Local development without SMTP
+prints it in the backend terminal and labels that delivery method in the app. The confirmed
 download is bound to that session and can be used once within five minutes. It
 contains the profile, owned vaults, membership information, and unexpired drafts
 the account created in vaults it still has access to. Owned reports include
@@ -328,3 +330,7 @@ The standard `npm test` suite uses synthetic in-memory fixtures.
 
 ## 📄 License
 Distributed under the **MIT License**. See `LICENSE` for details.
+
+## Release
+
+See the [Play release runbook](docs/PLAY_RELEASE.md) for signing, hosted validation, public privacy and deletion pages, and pilot rollback.

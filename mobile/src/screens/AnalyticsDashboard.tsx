@@ -326,7 +326,7 @@ export const AnalyticsDashboard: React.FC = () => {
             </View>
           ) : activePoints.length === 0 ? (
             <View style={[styles.emptyChartBox, { backgroundColor: theme.container }]}>
-              <Text style={{ fontSize: 32 }}>📈</Text>
+
               <Text style={[styles.emptyTitle, { color: theme.textPrimary }]}>No Comparable Results</Text>
               <Text style={{ fontSize: 12, color: theme.textSecondary, textAlign: 'center', marginTop: 4, paddingHorizontal: 20 }}>
                 Only results with comparable numeric units can appear in this chart.
@@ -398,7 +398,7 @@ export const AnalyticsDashboard: React.FC = () => {
                 <View style={[styles.inspectorBox, { backgroundColor: theme.container, borderColor: theme.border }]}>
                   <View style={{ flex: 1 }}>
                     <Text style={{ fontSize: 11, color: theme.textSecondary }}>
-                      📅 {formatFullDate(currentlyInspectedPoint.dateEpochMs)} • {currentlyInspectedPoint.reportTitle}
+                      {formatFullDate(currentlyInspectedPoint.dateEpochMs)} • {currentlyInspectedPoint.reportTitle}
                     </Text>
                     <Text style={[styles.inspectorValue, { color: theme.textPrimary }]}>
                       {currentlyInspectedPoint.value}{' '}

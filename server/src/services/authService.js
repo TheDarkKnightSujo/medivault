@@ -76,34 +76,29 @@ function verifyPassword(password, storedHash) {
 /**
  * Send a 6-digit verification code via SMTP if configured, otherwise log in dev mode.
  */
+async function sendSmtpEmail(message) {
+  const { SMTP_HOST: host, SMTP_USER: user, SMTP_PASS: pass } = process.env;
+  if (!host || !user || !pass) return false;
+  const port = Number(process.env.SMTP_PORT || 587);
+  const transporter = nodemailer.createTransport({
+    host, port, secure: port === 465, auth: { user, pass },
+    connectionTimeout: 10000, greetingTimeout: 10000, socketTimeout: 15000
+  });
+  await transporter.sendMail({ from: process.env.SMTP_FROM || user, ...message });
+  return true;
+}
+
 async function sendVerificationEmail(email, code, purpose) {
   const actions = { reset: 'reset your password', export: 'export your account data', delete: 'delete your account' };
   const instruction = actions[purpose] ? 'Use this code to ' + actions[purpose] + '.' : '';
   const subject = actions[purpose] ? 'MediVault code to ' + actions[purpose] : 'Your MediVault Verification Code';
-  const host = process.env.SMTP_HOST;
-  const user = process.env.SMTP_USER;
-  const pass = process.env.SMTP_PASS;
-  const port = Number(process.env.SMTP_PORT || 587);
-  const from = process.env.SMTP_FROM || user || 'no-reply@medivault.app';
-
-  if (host && user && pass) {
-    const transporter = nodemailer.createTransport({
-      host,
-      port,
-      secure: port === 465,
-      auth: { user, pass }
-    });
-
-    await transporter.sendMail({
-      from,
-      to: email,
-      subject,
-      text: `Hello,\n\nYour MediVault verification code is: ${code}\nThis code expires in 10 minutes. \n${instruction}\n`,
-      html: `<p>Hello,</p><p>Your MediVault verification code is: <strong style="font-size:18px;">${code}</strong></p><p>This code expires in 10 minutes.</p><p>${instruction}</p>`
-    });
-
-    return { deliveredVia: 'smtp' };
-  }
+  const sent = await sendSmtpEmail({
+    to: email,
+    subject,
+    text: 'Your MediVault verification code is: ' + code + '\nThis code expires in 10 minutes.\n' + instruction,
+    html: '<p>Your MediVault verification code is: <strong>' + code + '</strong></p><p>This code expires in 10 minutes.</p><p>' + instruction + '</p>'
+  });
+  if (sent) return { deliveredVia: 'smtp' };
 
   if (process.env.NODE_ENV === 'production') throw new Error('Email delivery is not configured.');
 
@@ -120,6 +115,7 @@ module.exports = {
   hashPassword,
   verifyPassword,
   sendVerificationEmail,
+  sendSmtpEmail,
   getJwtSecret,
   validateProductionAuthConfig,
   verifyFirebaseIdentity

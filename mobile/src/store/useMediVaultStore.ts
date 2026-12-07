@@ -1,3 +1,4 @@
+import { disconnectGoogleIdentity } from '../hooks/useGoogleAuth';
 import { create } from 'zustand';
 import type { ReportPair, ReportSourceInput, ReviewedMeasurementInput, Vault } from '../types';
 import {
@@ -29,7 +30,11 @@ export type ScreenName =
   | 'care_access'
   | 'vault_access'
   | 'login'
-  | 'chat';
+  | 'chat'
+  | 'notifications'
+  | 'reports'
+  | 'sharing'
+  | 'more';
 
 interface MediVaultState {
   profile: UserProfile;
@@ -56,6 +61,8 @@ interface MediVaultState {
 
   fetchInitialData: () => Promise<void>;
   setScreen: (screen: ScreenName) => void;
+  openIncomingCare: boolean;
+  openClinicianInvitations: () => void;
   openReminders: (reportId?: string, focusId?: string) => void;
   openReportComparison: (startId?: string) => void;
   openAppointmentPacket: (pair?: ReportPair) => void;
@@ -252,7 +259,9 @@ export const useMediVaultStore = create<MediVaultState>((set, get) => {
       if (generation === vaultGeneration) set({ reports: reports || [], isLoadingBackend: false });
     },
 
-    setScreen: (screen) => set({ currentScreen: screen }),
+    openIncomingCare: false,
+    openClinicianInvitations: () => set({ currentScreen: 'care_access', openIncomingCare: true }),
+    setScreen: (screen) => set({ currentScreen: screen, openIncomingCare: false }),
 
     openReminders: (reportId, focusId) => set({
       reminderReportId: reportId ?? null, focusedReminderId: focusId ?? null, currentScreen: 'reminders'
@@ -536,7 +545,8 @@ export const useMediVaultStore = create<MediVaultState>((set, get) => {
         removeStoredItem('medivault_token_expires'),
         removeStoredItem('medivault_google_access_token'),
         clearReminderNotifications(),
-        firebaseSignOut(auth).catch(() => {})
+        firebaseSignOut(auth).catch(() => {}),
+        disconnectGoogleIdentity().catch(() => {})
       ]);
     },
 

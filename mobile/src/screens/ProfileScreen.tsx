@@ -117,11 +117,11 @@ export const ProfileScreen: React.FC = () => {
             {profile.photoUri ? (
               <Image source={{ uri: profile.photoUri }} style={styles.avatarImage} />
             ) : (
-              <Text style={{ fontSize: 40, color: '#FFF' }}>👤</Text>
+              <Text style={{ fontSize: 32, color: '#FFF', fontWeight: '700' }}>{(profile.name || 'M').charAt(0).toUpperCase()}</Text>
             )}
           </View>
           <TouchableOpacity style={[styles.uploadBtn, { borderColor: theme.primary }]} onPress={handleUploadPhoto}>
-            <Text style={[styles.uploadBtnText, { color: theme.primary }]}>📷 Choose Profile Photo</Text>
+            <Text style={[styles.uploadBtnText, { color: theme.primary }]}>Choose Profile Photo</Text>
           </TouchableOpacity>
           <Text style={[styles.patientName, { color: theme.primaryDark }]}>{profile.name || 'MediVault User'}</Text>
         </View>
@@ -145,7 +145,7 @@ export const ProfileScreen: React.FC = () => {
                     profile.themeMode === mode ? { color: '#FFF' } : { color: theme.textPrimary }
                   ]}
                 >
-                  {mode === 'LIGHT' ? '☀️ Light' : mode === 'DARK' ? '🌙 Dark' : '📱 System'}
+                  {mode === 'LIGHT' ? 'Light' : mode === 'DARK' ? 'Dark' : 'System'}
                 </Text>
               </TouchableOpacity>
             ))}
@@ -236,7 +236,7 @@ export const ProfileScreen: React.FC = () => {
             placeholderTextColor={theme.textSecondary}
           />
           <TouchableOpacity style={[styles.sosTestBtn, { backgroundColor: theme.criticalRed }]} onPress={handleTestSos}>
-            <Text style={{ color: '#FFF', fontWeight: '800' }}>🚨 Call Emergency Contact</Text>
+            <Text style={{ color: '#FFF', fontWeight: '800' }}>Call Emergency Contact</Text>
           </TouchableOpacity>
         </View>
 
@@ -286,7 +286,7 @@ export const ProfileScreen: React.FC = () => {
         </View>
 
         <TouchableOpacity style={styles.logoutBtn} onPress={logout}>
-          <Text style={{ color: theme.criticalRed, fontWeight: '800', fontSize: 15 }}>🚪 Log Out of Account</Text>
+          <Text style={{ color: theme.criticalRed, fontWeight: '800', fontSize: 15 }}>Log Out of Account</Text>
         </TouchableOpacity>
 
         <View style={{ height: 40 }} />

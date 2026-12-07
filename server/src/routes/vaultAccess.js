@@ -1,4 +1,5 @@
 const { Router } = require('express');
+const { notify } = require('../services/notifications');
 const vaults = require('../db/vaultAccess');
 
 const unavailable = res => res.status(404).json({ success: false, message: 'Vault or permission is unavailable.' });
@@ -79,6 +80,7 @@ function vaultRouter(hasDatabase, authorize) {
     if (!hasDatabase()) return noDatabase(res);
     if (typeof req.body?.accept !== 'boolean') return res.status(400).json({ message: 'Choose whether to accept the invitation.' });
     const result = await vaults.respond(req.params.inviteId, req.userId, req.body.accept);
+    if (result?.status === 'accepted') await notify('family_joined', { userId: req.userId });
     return result ? res.json(result) : unavailable(res);
   }));
 
@@ -95,6 +97,7 @@ function vaultRouter(hasDatabase, authorize) {
       return res.status(400).json({ message: 'Enter a recipient email and choose a role.' });
     }
     const invitation = await vaults.invite(req.vault.id, req.userId, email, role);
+    if (invitation) await notify('family_invite', { email });
     return invitation ? res.status(201).json({ invitation })
       : res.status(409).json({ message: 'This recipient is already a member, has a pending invitation, or is ineligible. Ownership can only be transferred to an active manager.' });
   }));
@@ -107,8 +110,9 @@ function vaultRouter(hasDatabase, authorize) {
 
   router.delete('/:vaultId/members/:memberId', authorize('manage'), handle(async (req, res) => {
     if (!hasDatabase()) return noDatabase(res);
-    return await vaults.revokeMember(req.vault.id, req.userId, req.params.memberId)
-      ? res.json({ success: true }) : unavailable(res);
+    if (!await vaults.revokeMember(req.vault.id, req.userId, req.params.memberId)) return unavailable(res);
+    await notify('family_removed', { userId: req.params.memberId });
+    return res.json({ success: true });
   }));
 
   router.get('/:vaultId/history', authorize('audit'), handle(async (req, res) => {
