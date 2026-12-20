@@ -457,6 +457,24 @@ async function findSimilarChunks(vaultId, queryVector, limit, provider, grant = 
   }));
 }
 
+async function searchReportText(vaultId, question, grant) {
+  const result = await db.query(`
+    SELECT r.id, r.title, r.lab_name, r.date_collected_epoch_ms, c.chunk_text,
+      ts_rank(to_tsvector('english', c.chunk_text), q) AS rank
+    FROM document_chunks c JOIN reports r ON c.report_id = r.id
+    CROSS JOIN plainto_tsquery('english', $2) q
+    WHERE r.vault_id = $1 AND r.indexed_revision = r.index_revision
+      AND ${scopedReports('$3', '$4', '$5', true)}
+      AND to_tsvector('english', c.chunk_text) @@ q
+    ORDER BY rank DESC, r.date_collected_epoch_ms DESC LIMIT 5
+  `, [vaultId, question, ...grantParams(grant)]);
+  return result.rows.map(row => ({
+    reportId: row.id, reportTitle: row.title, labName: row.lab_name,
+    dateCollectedEpochMs: Number(row.date_collected_epoch_ms),
+    chunkText: row.chunk_text, similarityScore: 0
+  }));
+}
+
 async function getChunksCount(vaultId, provider) {
   const res = await db.query(`
     SELECT COUNT(*) as cnt FROM document_chunks c JOIN reports r ON r.id = c.report_id
@@ -603,6 +621,7 @@ module.exports = {
   insertDocumentChunk,
   deleteDocumentChunksByReportId,
   findSimilarChunks,
+  searchReportText,
   getChunksCount,
   claimPendingReport,
   getReportIndexInput,

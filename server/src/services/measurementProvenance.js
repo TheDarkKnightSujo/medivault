@@ -14,7 +14,7 @@ function cleanText(value) {
 }
 
 function unitKey(unit) {
-  return unit.normalize('NFKC').replace(/\u03bc/g, 'µ').replace(/\s/g, '').toLowerCase();
+  return unit.replace(/([0-9])³/g, '$1^3').replace(/([0-9])⁶/g, '$1^6').normalize('NFKC').replace(/\u03bc/g, 'µ').replace(/\s/g, '').toLowerCase().replace(/\/ul$/, '/µl');
 }
 
 function readNumber(text) {

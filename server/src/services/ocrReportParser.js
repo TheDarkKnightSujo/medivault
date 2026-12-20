@@ -91,13 +91,16 @@ function parseReportText(text = '') {
   const detectedMeasurements = {};
   const extractedDetails = [];
   const measurementRecords = [];
-  const lines = text.split(/\r?\n/);
+  const lines = text.split(/\r?\n|;/).map(line => line
+    .replace(/\|/g, ' ')
+    .replace(/(\d)\s+[HL]\b(?=\s)/gi, '$1')
+    .replace(/\s*\/\s*/g, '/'));
   for (const [bioId, aliases] of Object.entries(BIOMARKER_ALIASES)) {
     const id = normalizeBiomarkerId(bioId);
-    const names = [...aliases].sort((a, b) => b.length - a.length)
+    const names = [...aliases, BIOMARKER_DICTIONARY[id]?.name].filter(Boolean).sort((a, b) => b.length - a.length)
       .map(alias => alias.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&')).join('|');
     const row = new RegExp('(?:^|[|;])\\s*(?:' + names
-      + ')(?![a-z0-9])\\s*[:=|\\t ]*([<>≤≥]=?\\s*[+-]?\\d[\\d.,]*|[+-]?\\d[\\d.,]*|non[- ]reactive|negative|positive|reactive|detected|not detected)(?![a-z0-9.,])([^|;]*)', 'i');
+      + ')(?![a-z0-9])(?:\\s*\\([a-zA-Z -]+\\))?\\s*[:=|\\t ]*([<>≤≥]=?\\s*[+-]?\\d[\\d.,]*|[+-]?\\d[\\d.,]*|non[- ]reactive|negative|positive|reactive|detected|not detected)(?![0-9.,])([^|;]*)', 'i');
     const match = lines.map(line => row.exec(line)).find(Boolean);
     if (!match) continue;
     const reportedValue = match[1].trim();
