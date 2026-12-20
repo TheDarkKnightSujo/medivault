@@ -4,6 +4,15 @@ const { parseReportText } = require('../services/ocrReportParser');
 const { normalizeReviewedMeasurements, formatReportMeasurements } = require('../services/measurementProvenance');
 const { createReportChunks } = require('../services/ragIngestionService');
 
+test('scan preserves flagged table cells and isolates an absent unit from other readings', () => {
+  const parsed = parseReportText('LDL Cholesterol | 137 | H | mg/dL | < 100\nHDL | 48\nWBC | 6.8 | 10^3/uL | 4-11');
+  const rows = Object.fromEntries(normalizeReviewedMeasurements(parsed.measurementRecords).map(row => [row.biomarkerId, row]));
+  assert.equal(rows.ldl.normalizedValue, 137);
+  assert.equal(rows.ldl.referenceRangeText, '< 100');
+  assert.equal(rows.hdl.normalizedValue, null);
+  assert.equal(rows.wbc.normalizedValue, 6.8);
+});
+
 test('OCR keeps decimal commas, qualifiers, qualitative results and printed ranges for review', () => {
   const parsed = parseReportText([
     'Collection date 2025-01-03',

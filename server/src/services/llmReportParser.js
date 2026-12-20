@@ -40,6 +40,7 @@ Strictly return a valid JSON object matching this exact schema:
   "title": "Report title (e.g. 'Lipid Profile & Glucose Panel', 'Comprehensive Metabolic Panel')",
   "labName": "Diagnostic Laboratory name (e.g. 'Apollo Diagnostics', 'Metropolis Healthcare', 'Quest Diagnostics')",
   "dateCollected": "YYYY-MM-DD or standard collection date if mentioned, else null",
+  "measurementRecords": [ { "biomarkerId": "canonical test ID", "reportedValue": "printed result", "reportedUnit": "printed unit or empty string", "referenceRangeText": "printed interval or empty string" } ],
   "measurements": {
     "chol_total": number or null,
     "hdl": number or null,
@@ -303,9 +304,9 @@ function normalizeAndEnrich(parsedJson, provider = 'groq', isMale = true, rawTex
   if (Array.isArray(parsedJson.measurementRecords)) {
     for (const item of parsedJson.measurementRecords) {
       const id = normalizeBiomarkerId(item?.biomarkerId);
-      if (Object.hasOwn(BIOMARKER_DICTIONARY, id) && typeof item.reportedValue === 'string' && item.reportedValue.trim()) {
+      if (Object.hasOwn(BIOMARKER_DICTIONARY, id) && (typeof item.reportedValue === 'string' && item.reportedValue.trim() || Number.isFinite(item.reportedValue))) {
         measurementRecords.set(id, {
-          biomarkerId: id, reportedValue: item.reportedValue,
+          biomarkerId: id, reportedValue: String(item.reportedValue),
           reportedUnit: typeof item.reportedUnit === 'string' ? item.reportedUnit : '',
           referenceRangeText: typeof item.referenceRangeText === 'string' ? item.referenceRangeText : ''
         });
@@ -313,7 +314,8 @@ function normalizeAndEnrich(parsedJson, provider = 'groq', isMale = true, rawTex
     }
   }
   for (const literal of parseReportText(rawText).measurementRecords) {
-    const proposed = measurementRecords.get(literal.biomarkerId);
+    const existing = measurementRecords.get(literal.biomarkerId);
+    const proposed = existing?.reportedValue === literal.reportedValue ? existing : null;
     measurementRecords.set(literal.biomarkerId, {
       ...literal,
       reportedUnit: literal.reportedUnit || proposed?.reportedUnit || '',

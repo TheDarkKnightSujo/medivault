@@ -74,6 +74,7 @@ async function queryGroqChat(systemPrompt, query, conversationHistory = []) {
     try {
       const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
         method: 'POST',
+        signal: AbortSignal.timeout(8000),
         headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${apiKey}`
@@ -134,6 +135,7 @@ async function queryGeminiChat(systemPrompt, query, conversationHistory = []) {
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
       const response = await fetch(endpoint, {
         method: 'POST',
+        signal: AbortSignal.timeout(8000),
         headers: {
           'Content-Type': 'application/json',
           'X-goog-api-key': apiKey
@@ -232,6 +234,18 @@ async function askMedicalAssistant(vaultId = 'primary_user', query, conversation
     throw new Error('Query string cannot be empty.');
   }
 
+  const lookup = query.trim().toLowerCase().match(/^(?:what (?:is|was|is the value of)|show)(?: me)? (?:my |the )?(?:latest |last )?([a-z0-9 ]+?)(?: result| level| reading)?(?: in (?:my|the) (?:latest |last )?report)?[?.!]?$/)?.[1];
+  if (lookup && Object.hasOwn(comparisonMarkers, lookup)) {
+    const points = await dbQueries.getBiomarkerTrendPoints(vaultId, comparisonMarkers[lookup], grant);
+    const point = points.at(-1);
+    if (point?.provenance?.normalizedUnit) {
+      const excerpt = lookup + ': ' + point.value + ' ' + point.provenance.normalizedUnit;
+      return { answer: 'Latest comparable reading: ' + excerpt + ' (' + point.reportTitle + ').',
+        model: 'Reviewed results', retrievedChunksCount: 0, suggestedQuestions: [],
+        citations: [{ reportId: point.reportId, reportTitle: point.reportTitle, labName: point.labName,
+          dateCollectedEpochMs: point.dateEpochMs, excerpt, similarityScore: 1 }] };
+    }
+  }
   const comparison = await compareReviewedResults(vaultId, query, grant);
   if (comparison) return comparison;
 
@@ -252,7 +266,7 @@ async function askMedicalAssistant(vaultId = 'primary_user', query, conversation
     retrievedChunks = await dbQueries.findSimilarChunks(vaultId, queryVector, 5, provider, grant);
   } catch (error) {
     console.warn('[RAG] Report search failed:');
-    throw new Error('Report search is temporarily unavailable. Try again later.');
+    retrievedChunks = await dbQueries.searchReportText(vaultId, query, grant);
   }
 
   if (!retrievedChunks.length) {
@@ -289,7 +303,11 @@ async function askMedicalAssistant(vaultId = 'primary_user', query, conversation
   }
 
   if (!llmResult) {
-    throw new Error('Failed to generate response from all configured AI models.');
+    llmResult = {
+      model: 'Report excerpts',
+      answer: 'AI interpretation is temporarily unavailable. Report search returned these excerpts:\n\n'
+        + retrievedChunks.slice(0, 2).map(chunk => chunk.reportTitle + '\n' + chunk.chunkText.slice(0, 600)).join('\n\n')
+    };
   }
 
   // 6. Format Citations

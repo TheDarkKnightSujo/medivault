@@ -6,7 +6,8 @@ services:
     rootDir: server
     dockerContext: .
     healthCheckPath: /api/health
-    autoDeployTrigger: "off"
+    branch: main
+    autoDeployTrigger: commit
     envVars:
       - key: DATABASE_URL
         sync: false
